@@ -28,11 +28,14 @@ public enum ToolCategory {
     public static final ToolCategory[] VALUES = values();
 
     private static final Map<Item, ToolCategory> BY_ITEM = new IdentityHashMap<>();
+    private static final Map<Item, Material> MATERIALS = new IdentityHashMap<>();
 
     static {
         for (ToolCategory category : VALUES) {
-            for (Item item : category.tiers) {
-                BY_ITEM.put(item, category);
+            // tiers идут в том же порядке, что и Material после ALL
+            for (int i = 0; i < category.tiers.length; i++) {
+                BY_ITEM.put(category.tiers[i], category);
+                MATERIALS.put(category.tiers[i], Material.VALUES[i + 1]);
             }
         }
     }
@@ -53,6 +56,16 @@ public enum ToolCategory {
 
     public Item previewItem() {
         return preview;
+    }
+
+    /** Инструмент этой категории из данного материала (ALL = алмазный). */
+    public Item item(Material material) {
+        return material == Material.ALL ? preview : tiers[material.ordinal() - 1];
+    }
+
+    /** Только для предметов, у которых of() != null. */
+    public static Material materialOf(Item item) {
+        return MATERIALS.get(item);
     }
 
     /** O(1), без аллокаций. null = не наш инструмент. */

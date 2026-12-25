@@ -2,7 +2,7 @@
   "required": true,
   "package": "com.toolskins.client.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["ItemModelManagerMixin", "HeldItemRendererMixin"],
+  "client": ["ItemModelManagerMixin", "HeldItemRendererMixin", "ItemStackGlintMixin"],
   "injectors": { "defaultRequire": 1 },
   "overwrites": { "requireAnnotations": true }
 }

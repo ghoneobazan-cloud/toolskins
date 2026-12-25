@@ -3,7 +3,7 @@
   "id": "toolskins",
   "version": "${version}",
   "name": "ToolSkins",
-  "description": "Client-side 3D skins, swing styles and particles for all tool tiers.",
+  "description": "RPG cosmetic skins for tools: menu, rarities, profiles, animations, view model. Client only.",
   "environment": "client",
   "entrypoints": {
     "client": ["com.toolskins.client.ToolSkinsClient"]
