@@ -1,6 +1,1 @@
-{
-  "model": {
-    "type": "minecraft:model",
-    "model": "toolskins:item/shovel_20"
-  }
-}
+{"model": {"type": "minecraft:model", "model": "toolskins:item/shovel_20"}}

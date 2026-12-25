@@ -1,6 +1,1 @@
-{
-  "parent": "minecraft:item/handheld",
-  "textures": {
-    "layer0": "toolskins:item/hoe_09"
-  }
-}
+{"parent":"minecraft:item/handheld","textures":{"layer0":"toolskins:item/v/hoes/amethyst_hoe"}}

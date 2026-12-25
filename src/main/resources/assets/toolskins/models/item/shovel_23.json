@@ -1,6 +1,1 @@
-{
-  "parent": "minecraft:item/handheld",
-  "textures": {
-    "layer0": "toolskins:item/shovel_23"
-  }
-}
+{"parent":"minecraft:item/handheld","textures":{"layer0":"toolskins:item/v/shovels/blossom_shovel"}}

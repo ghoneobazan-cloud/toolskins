@@ -11,18 +11,21 @@ import net.minecraft.util.Identifier;
 public final class SkinManager {
     public static final int SKIN_COUNT = 25;
 
-    /** Все Identifier создаются один раз: [категория][номер - 1]. */
-    private static final Identifier[][] MODELS = new Identifier[ToolCategory.VALUES.length][SKIN_COUNT];
+    /** [категория][номер - 1] */
+    private static final Skin[][] SKINS = new Skin[ToolCategory.VALUES.length][SKIN_COUNT];
 
-    /** Выбранные модели. Нет ключа = стандартный вид. */
-    private static final EnumMap<ToolCategory, Identifier> SELECTED = new EnumMap<>(ToolCategory.class);
+    /** Выбранные скины. Нет ключа = стандартный вид. */
+    private static final EnumMap<ToolCategory, Skin> SELECTED = new EnumMap<>(ToolCategory.class);
 
     static {
         for (ToolCategory category : ToolCategory.VALUES) {
+            SkinCatalog.Entry[] entries = SkinCatalog.of(category);
             for (int i = 0; i < SKIN_COUNT; i++) {
                 String number = (i < 9 ? "0" : "") + (i + 1);
-                MODELS[category.ordinal()][i] =
-                        Identifier.of(ToolSkinsClient.MOD_ID, category.id() + "_" + number);
+                SkinCatalog.Entry entry = entries[i];
+                SKINS[category.ordinal()][i] = new Skin(i + 1,
+                        Identifier.of(ToolSkinsClient.MOD_ID, category.id() + "_" + number),
+                        entry.swing(), entry.strength(), entry.particle());
             }
         }
     }
@@ -31,58 +34,48 @@ public final class SkinManager {
     }
 
     /** number: 1..25 */
-    public static Identifier model(ToolCategory category, int number) {
-        return MODELS[category.ordinal()][number - 1];
+    public static Skin skin(ToolCategory category, int number) {
+        return SKINS[category.ordinal()][number - 1];
     }
 
-    public static Identifier selected(ToolCategory category) {
+    public static Skin selected(ToolCategory category) {
         return SELECTED.get(category);
     }
 
     /** 0 = стандартный вид. */
     public static int selectedNumber(ToolCategory category) {
-        Identifier current = SELECTED.get(category);
-        if (current == null) {
-            return 0;
-        }
-        for (int i = 0; i < SKIN_COUNT; i++) {
-            if (MODELS[category.ordinal()][i] == current) {
-                return i + 1;
-            }
-        }
-        return 0;
+        Skin current = SELECTED.get(category);
+        return current == null ? 0 : current.number();
     }
 
     public static void select(ToolCategory category, int number) {
         if (number < 1 || number > SKIN_COUNT) {
             SELECTED.remove(category);
         } else {
-            SELECTED.put(category, model(category, number));
+            SELECTED.put(category, skin(category, number));
         }
     }
 
     /**
-     * Горячий путь рендера (вызывается из миксина). Ни одной аллокации.
-     * Сам ItemStack не меняется, поэтому на сервер ничего не уходит.
+     * Скин, который сейчас виден на этом стеке, или null. Без аллокаций.
+     * Сам ItemStack не меняется.
      */
-    public static Identifier resolve(ItemStack stack, Identifier original) {
-        if (original == null) {
-            return null;
-        }
+    public static Skin activeSkin(ItemStack stack) {
         Item item = stack.getItem();
         ToolCategory category = ToolCategory.of(item);
         if (category == null) {
-            return original;
+            return null;
         }
-        Identifier skin = SELECTED.get(category);
+        Skin skin = SELECTED.get(category);
         if (skin == null) {
-            return original;
+            return null;
         }
+        Identifier model = stack.get(DataComponentTypes.ITEM_MODEL);
         // Кастомные предметы серверов (свой item_model / custom_model_data) не трогаем.
         // Это же условие защищает превью в меню: у них уже своя модель.
-        if (!original.equals(item.getComponents().get(DataComponentTypes.ITEM_MODEL))
+        if (model == null || !model.equals(item.getComponents().get(DataComponentTypes.ITEM_MODEL))
                 || stack.contains(DataComponentTypes.CUSTOM_MODEL_DATA)) {
-            return original;
+            return null;
         }
         return skin;
     }

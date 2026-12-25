@@ -3,7 +3,7 @@
   "id": "toolskins",
   "version": "${version}",
   "name": "ToolSkins",
-  "description": "Client-side skins for diamond and netherite tools.",
+  "description": "Client-side 3D skins, swing styles and particles for all tool tiers.",
   "environment": "client",
   "entrypoints": {
     "client": ["com.toolskins.client.ToolSkinsClient"]

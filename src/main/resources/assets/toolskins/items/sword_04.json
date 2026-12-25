@@ -1,6 +1,1 @@
-{
-  "model": {
-    "type": "minecraft:model",
-    "model": "toolskins:item/sword_04"
-  }
-}
+{"model": {"type": "minecraft:model", "model": "toolskins:item/sword_04"}}

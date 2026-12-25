@@ -3,6 +3,7 @@ package com.toolskins.client.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
+import com.toolskins.client.skin.Skin;
 import com.toolskins.client.skin.SkinManager;
 import net.minecraft.client.item.ItemModelManager;
 import net.minecraft.item.ItemStack;
@@ -21,6 +22,7 @@ public abstract class ItemModelManagerMixin {
             at = @At(value = "INVOKE",
                     target = "Lnet/minecraft/item/ItemStack;get(Lnet/minecraft/component/ComponentType;)Ljava/lang/Object;"))
     private Object toolskins$swapModel(Object original, @Local(argsOnly = true) ItemStack stack) {
-        return SkinManager.resolve(stack, (Identifier) original);
+        Skin skin = SkinManager.activeSkin(stack);
+        return skin == null ? (Identifier) original : skin.model();
     }
 }

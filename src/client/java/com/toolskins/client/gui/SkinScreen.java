@@ -2,8 +2,10 @@
 package com.toolskins.client.gui;
 
 import com.toolskins.client.config.SkinConfig;
+import com.toolskins.client.skin.Skin;
 import com.toolskins.client.skin.SkinManager;
 import com.toolskins.client.skin.ToolCategory;
+import java.util.Locale;
 import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
@@ -31,8 +33,8 @@ public final class SkinScreen extends Screen {
 
     // Всё, что нужно в render(), готовится заранее.
     private final ItemStack[][] previews = new ItemStack[ToolCategory.VALUES.length][SkinManager.SKIN_COUNT];
-    private final OrderedText[] names = new OrderedText[SkinManager.SKIN_COUNT];
-    private final int[] nameWidths = new int[SkinManager.SKIN_COUNT];
+    private final OrderedText[][] names = new OrderedText[ToolCategory.VALUES.length][SkinManager.SKIN_COUNT];
+    private final int[][] nameWidths = new int[ToolCategory.VALUES.length][SkinManager.SKIN_COUNT];
     private final ButtonWidget[] tabButtons = new ButtonWidget[ToolCategory.VALUES.length];
     private OrderedText status;
     private int statusWidth;
@@ -59,7 +61,7 @@ public final class SkinScreen extends Screen {
             for (int i = 0; i < SkinManager.SKIN_COUNT; i++) {
                 ItemStack stack = new ItemStack(category.previewItem());
                 // Локальный стек только для меню, в инвентарь не попадает.
-                stack.set(DataComponentTypes.ITEM_MODEL, SkinManager.model(category, i + 1));
+                stack.set(DataComponentTypes.ITEM_MODEL, SkinManager.skin(category, i + 1).model());
                 previews[category.ordinal()][i] = stack;
             }
         }
@@ -67,11 +69,13 @@ public final class SkinScreen extends Screen {
 
     @Override
     protected void init() {
-        for (int i = 0; i < SkinManager.SKIN_COUNT; i++) {
-            Text name = skinName(i + 1);
-            String trimmed = textRenderer.trimToWidth(name.getString(), CELL_W - 4);
-            names[i] = Text.literal(trimmed).asOrderedText();
-            nameWidths[i] = textRenderer.getWidth(names[i]);
+        for (ToolCategory category : ToolCategory.VALUES) {
+            int c = category.ordinal();
+            for (int i = 0; i < SkinManager.SKIN_COUNT; i++) {
+                String trimmed = textRenderer.trimToWidth(skinName(category, i + 1).getString(), CELL_W - 4);
+                names[c][i] = Text.literal(trimmed).asOrderedText();
+                nameWidths[c][i] = textRenderer.getWidth(names[c][i]);
+            }
         }
 
         columns = Math.max(1, Math.min(7, (width - 24 + GAP) / (CELL_W + GAP)));
@@ -93,24 +97,45 @@ public final class SkinScreen extends Screen {
                     .build());
         }
 
+        // Нижняя панель: сброс, ▲, ▼, взмах, частицы, готово.
+        int arrow = 28;
+        int wide = Math.min(90, (width - 8 - arrow * 2 - 5 * 3) / 4);
         int y = height - 28;
-        int wide = Math.min(130, (width - 100) / 2);
-        int left = (width - (wide * 2 + 80 + 12)) / 2;
+        int x = (width - (wide * 4 + arrow * 2 + 5 * 3)) / 2;
         addDrawableChild(ButtonWidget.builder(Text.translatable("button.toolskins.reset"), b -> choose(0))
-                .dimensions(left, y, wide, 24).build());
+                .dimensions(x, y, wide, 24).build());
+        x += wide + 3;
         // Стрелки: в Zalith свайп по меню не всегда передаётся как перетаскивание.
         addDrawableChild(ButtonWidget.builder(Text.literal("▲"), b -> scrollTo(scroll - ROW_H))
-                .dimensions(left + wide + 4, y, 40, 24).build());
+                .dimensions(x, y, arrow, 24).build());
+        x += arrow + 3;
         addDrawableChild(ButtonWidget.builder(Text.literal("▼"), b -> scrollTo(scroll + ROW_H))
-                .dimensions(left + wide + 48, y, 40, 24).build());
+                .dimensions(x, y, arrow, 24).build());
+        x += arrow + 3;
+        addDrawableChild(ButtonWidget.builder(toggleText("swing", SkinConfig.animations), b -> {
+            SkinConfig.animations = !SkinConfig.animations;
+            dirty = true;
+            b.setMessage(toggleText("swing", SkinConfig.animations));
+        }).dimensions(x, y, wide, 24).build());
+        x += wide + 3;
+        addDrawableChild(ButtonWidget.builder(toggleText("particles", SkinConfig.particles), b -> {
+            SkinConfig.particles = !SkinConfig.particles;
+            dirty = true;
+            b.setMessage(toggleText("particles", SkinConfig.particles));
+        }).dimensions(x, y, wide, 24).build());
+        x += wide + 3;
         addDrawableChild(ButtonWidget.builder(Text.translatable("button.toolskins.done"), b -> close())
-                .dimensions(left + wide + 92, y, wide, 24).build());
+                .dimensions(x, y, wide, 24).build());
 
         refreshState();
     }
 
-    private static Text skinName(int number) {
-        return Text.translatable("skin.toolskins." + (number < 10 ? "0" : "") + number);
+    private static Text skinName(ToolCategory category, int number) {
+        return Text.translatable("skin.toolskins." + category.id() + "_" + (number < 10 ? "0" : "") + number);
+    }
+
+    private static Text toggleText(String name, boolean enabled) {
+        return Text.translatable("button.toolskins." + name + (enabled ? ".on" : ".off"));
     }
 
     private void openTab(ToolCategory category) {
@@ -126,9 +151,12 @@ public final class SkinScreen extends Screen {
     }
 
     private void refreshState() {
-        int number = SkinManager.selectedNumber(tab);
-        Text name = number == 0 ? Text.translatable("status.toolskins.default") : skinName(number);
-        status = Text.translatable("status.toolskins.selected", name).asOrderedText();
+        Skin skin = SkinManager.selected(tab);
+        Text text = skin == null
+                ? Text.translatable("status.toolskins.default")
+                : Text.translatable("status.toolskins.selected", skinName(tab, skin.number()),
+                        Text.translatable("swing.toolskins." + skin.swing().name().toLowerCase(Locale.ROOT)));
+        status = text.asOrderedText();
         statusWidth = textRenderer.getWidth(status);
         for (int i = 0; i < tabButtons.length; i++) {
             tabButtons[i].active = i != tab.ordinal();
@@ -149,8 +177,10 @@ public final class SkinScreen extends Screen {
     public void render(DrawContext context, int mouseX, int mouseY, float deltaTicks) {
         context.drawTextWithShadow(textRenderer, status, (width - statusWidth) / 2, 30, 0xFFFFFFFF);
 
-        Object selected = SkinManager.selected(tab);
+        int selected = SkinManager.selectedNumber(tab);
         ItemStack[] stacks = previews[tab.ordinal()];
+        OrderedText[] labels = names[tab.ordinal()];
+        int[] labelWidths = nameWidths[tab.ordinal()];
         context.enableScissor(gridX - 2, GRID_TOP, gridX + gridW + 8, GRID_TOP + gridH);
 
         int first = (scroll / ROW_H) * columns;
@@ -160,7 +190,7 @@ public final class SkinScreen extends Screen {
             if (y >= GRID_TOP + gridH) {
                 break;
             }
-            boolean active = selected == SkinManager.model(tab, i + 1);
+            boolean active = selected == i + 1;
             boolean hovered = mouseX >= x && mouseX < x + CELL_W && mouseY >= y && mouseY < y + CELL_H
                     && mouseY >= GRID_TOP && mouseY < GRID_TOP + gridH;
 
@@ -169,7 +199,7 @@ public final class SkinScreen extends Screen {
                 border(context, x, y, 0xFF6BFF8A);
             }
             context.drawItem(stacks[i], x + (CELL_W - 16) / 2, y + 8);
-            context.drawTextWithShadow(textRenderer, names[i], x + (CELL_W - nameWidths[i]) / 2, y + 30, 0xFFE0E0E0);
+            context.drawTextWithShadow(textRenderer, labels[i], x + (CELL_W - labelWidths[i]) / 2, y + 30, 0xFFE0E0E0);
         }
         context.disableScissor();
 

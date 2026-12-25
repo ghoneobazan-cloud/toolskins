@@ -8,11 +8,21 @@ import net.minecraft.item.Items;
 
 /** Порядок констант = порядок вкладок в меню. */
 public enum ToolCategory {
-    PICKAXE("pickaxe", Items.DIAMOND_PICKAXE, Items.NETHERITE_PICKAXE),
-    SWORD("sword", Items.DIAMOND_SWORD, Items.NETHERITE_SWORD),
-    AXE("axe", Items.DIAMOND_AXE, Items.NETHERITE_AXE),
-    SHOVEL("shovel", Items.DIAMOND_SHOVEL, Items.NETHERITE_SHOVEL),
-    HOE("hoe", Items.DIAMOND_HOE, Items.NETHERITE_HOE);
+    PICKAXE("pickaxe", Items.DIAMOND_PICKAXE,
+            Items.WOODEN_PICKAXE, Items.STONE_PICKAXE, Items.COPPER_PICKAXE, Items.IRON_PICKAXE,
+            Items.GOLDEN_PICKAXE, Items.DIAMOND_PICKAXE, Items.NETHERITE_PICKAXE),
+    SWORD("sword", Items.DIAMOND_SWORD,
+            Items.WOODEN_SWORD, Items.STONE_SWORD, Items.COPPER_SWORD, Items.IRON_SWORD,
+            Items.GOLDEN_SWORD, Items.DIAMOND_SWORD, Items.NETHERITE_SWORD),
+    AXE("axe", Items.DIAMOND_AXE,
+            Items.WOODEN_AXE, Items.STONE_AXE, Items.COPPER_AXE, Items.IRON_AXE,
+            Items.GOLDEN_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE),
+    SHOVEL("shovel", Items.DIAMOND_SHOVEL,
+            Items.WOODEN_SHOVEL, Items.STONE_SHOVEL, Items.COPPER_SHOVEL, Items.IRON_SHOVEL,
+            Items.GOLDEN_SHOVEL, Items.DIAMOND_SHOVEL, Items.NETHERITE_SHOVEL),
+    HOE("hoe", Items.DIAMOND_HOE,
+            Items.WOODEN_HOE, Items.STONE_HOE, Items.COPPER_HOE, Items.IRON_HOE,
+            Items.GOLDEN_HOE, Items.DIAMOND_HOE, Items.NETHERITE_HOE);
 
     /** Кэш: values() при каждом вызове создаёт новый массив. */
     public static final ToolCategory[] VALUES = values();
@@ -21,19 +31,20 @@ public enum ToolCategory {
 
     static {
         for (ToolCategory category : VALUES) {
-            BY_ITEM.put(category.diamond, category);
-            BY_ITEM.put(category.netherite, category);
+            for (Item item : category.tiers) {
+                BY_ITEM.put(item, category);
+            }
         }
     }
 
     private final String id;
-    private final Item diamond;
-    private final Item netherite;
+    private final Item preview;
+    private final Item[] tiers;
 
-    ToolCategory(String id, Item diamond, Item netherite) {
+    ToolCategory(String id, Item preview, Item... tiers) {
         this.id = id;
-        this.diamond = diamond;
-        this.netherite = netherite;
+        this.preview = preview;
+        this.tiers = tiers;
     }
 
     public String id() {
@@ -41,7 +52,7 @@ public enum ToolCategory {
     }
 
     public Item previewItem() {
-        return diamond;
+        return preview;
     }
 
     /** O(1), без аллокаций. null = не наш инструмент. */

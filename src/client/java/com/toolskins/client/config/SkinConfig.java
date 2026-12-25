@@ -18,11 +18,14 @@ import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** config/toolskins.json, например: {"pickaxe": 3, "sword": 17}. 0 = стандартный. */
+/** config/toolskins.json: {"pickaxe": 3, "sword": 17, "animations": true, "particles": true}. 0 = стандартный. */
 public final class SkinConfig {
     private static final Logger LOGGER = LoggerFactory.getLogger("toolskins");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path PATH = FabricLoader.getInstance().getConfigDir().resolve("toolskins.json");
+
+    public static boolean animations = true;
+    public static boolean particles = true;
 
     private SkinConfig() {
     }
@@ -42,9 +45,18 @@ public final class SkinConfig {
                     SkinManager.select(category, value.getAsInt());
                 }
             }
+            animations = flag(root, "animations");
+            particles = flag(root, "particles");
         } catch (IOException | JsonParseException e) {
             LOGGER.warn("Не удалось прочитать {}, использую стандартные скины", PATH, e);
         }
+    }
+
+    /** Отсутствующий ключ = включено (конфиг от версии 1.0). */
+    private static boolean flag(JsonObject root, String key) {
+        JsonElement value = root.get(key);
+        return value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()
+                || value.getAsBoolean();
     }
 
     public static void save() {
@@ -52,6 +64,8 @@ public final class SkinConfig {
         for (ToolCategory category : ToolCategory.VALUES) {
             root.addProperty(category.id(), SkinManager.selectedNumber(category));
         }
+        root.addProperty("animations", animations);
+        root.addProperty("particles", particles);
         try {
             Files.createDirectories(PATH.getParent());
             Path temp = PATH.resolveSibling("toolskins.json.tmp");
