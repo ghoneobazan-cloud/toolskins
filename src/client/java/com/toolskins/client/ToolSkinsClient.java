@@ -2,6 +2,9 @@ package com.toolskins.client;
 
 import com.toolskins.client.anim.HandAnimator;
 import com.toolskins.client.config.SkinConfig;
+import com.toolskins.client.config.Stats;
+import com.toolskins.client.skin.CustomSkins;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import com.toolskins.client.effect.AuraTint;
 import com.toolskins.client.effect.SkinEffects;
 import com.toolskins.client.gui.RpgScreen;
@@ -24,6 +27,8 @@ public final class ToolSkinsClient implements ClientModInitializer {
 	public void onInitializeClient() {
 		AuraTint.register();
 		SkinConfig.load();
+		CustomSkins.load();
+		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> Stats.flush());
 		SkinEffects.register();
 		DurabilityHud.register();
 		KeyBinding.Category category = KeyBinding.Category.create(Identifier.of(MOD_ID, "main"));
@@ -34,6 +39,7 @@ public final class ToolSkinsClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			HandAnimator.tick(client);
 			SkinEffects.tick(client);
+			Stats.tick();
 			while (openKey.wasPressed()) {
 				if (client.player != null && client.currentScreen == null) {
 					client.setScreen(new RpgScreen(openKey));

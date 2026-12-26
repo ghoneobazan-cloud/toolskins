@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Массовый импорт 3D-моделей из ресурспаков в ToolSkins 3.5 (только stdlib, Python 3.8+).
+"""Массовый импорт 3D-моделей из ресурспаков в ToolSkins 4.0 (3D: только stdlib; --mode 2d: нужен Pillow).
 
   python3 tools/import_skins.py --pack Pack.zip [--pack папка ...] [--only list.txt]
       [--per-category N] [--include REGEX] [--exclude REGEX] [--allow-flat] [--dry-run]
@@ -235,6 +235,69 @@ def write_registry(root, skins):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
 
+DISPLAY_2D = {k: {"rotation": r, "translation": t, "scale": [c] * 3} for k, r, t, c in (
+    ("thirdperson_righthand", [0, -90, 55], [0, 4, 0.5], 0.85), ("thirdperson_lefthand", [0, 90, -55], [0, 4, 0.5], 0.85),
+    ("firstperson_righthand", [0, -90, 25], [1.13, 3.2, 1.13], 0.68), ("firstperson_lefthand", [0, 90, -25], [1.13, 3.2, 1.13], 0.68),
+    ("ground", [0, 0, 0], [0, 2, 0], 0.5), ("head", [0, 180, 0], [0, 13, 7], 1), ("fixed", [0, 180, 0], [0, 0, 0], 1))}
+
+def elements_2d(img):
+    """Объём толщиной 1 пиксель по непрозрачным пикселям (нужен для превью в меню)."""
+    n = img.width
+    u = 16 / n
+    out = []
+    for y in range(n):
+        x = 0
+        while x < n:
+            if img.getpixel((x, y))[3] < 128:
+                x += 1
+                continue
+            a = x
+            while x < n and img.getpixel((x, y))[3] >= 128:
+                x += 1
+            face = lambda x1, x2: {"uv": [x1 * u, y * u, x2 * u, (y + 1) * u], "texture": "#layer0", "tintindex": 0}
+            row = face(a, x)
+            out.append({"from": [a * u, 16 - (y + 1) * u, 7.5], "to": [x * u, 16 - y * u, 8.5], "faces": {
+                "south": row, "north": face(x, a), "up": row, "down": row,
+                "west": face(a, a + 1), "east": face(x - 1, x)}})
+    return out
+
+def add_2d(root, skin_id, img):
+    assets = root / ASSETS
+    tex = assets / "textures/item" / f"{skin_id}.png"
+    tex.parent.mkdir(parents=True, exist_ok=True)
+    img.save(tex)
+    ref = f"toolskins:item/{skin_id}"
+    write(assets / "models/item" / f"{skin_id}.json", {
+        "parent": "minecraft:item/handheld", "gui_light": "front",
+        "textures": {"layer0": ref, "particle": ref}, "display": DISPLAY_2D, "elements": elements_2d(img)})
+    write(assets / "items" / f"{skin_id}.json",
+          {"model": {"type": "minecraft:model", "model": ref, "tints": [aura("auto")]}})
+
+def import_2d(pack, root, known, dry):
+    import io
+    from PIL import Image  # pip install pillow
+    added = []
+    for name in sorted(pack.files):
+        match = re.match(r"assets/[^/]+/textures/item/(.+)\.png$", name)
+        if not match:
+            continue
+        stem = re.sub(r"[^a-z0-9_]", "_", match.group(1).lower())
+        category = category_of(stem)
+        skin_id = f"x_2d_{pack.name}_{stem}"
+        if not category or SKIP.search(stem) or skin_id in known:
+            continue
+        img = Image.open(io.BytesIO(pack.read(name))).convert("RGBA")
+        if img.width != img.height or img.width not in (16, 32):
+            print(f"  пропуск (нужно 16x16 или 32x32): {name}")
+            continue
+        if not dry:
+            add_2d(root, skin_id, img)
+        attack, mine, inspect, glint = anims(stem, category)
+        known.add(skin_id)
+        added.append(dict(id=skin_id, category=category, rarity=rarity(stem), attack=attack, mine=mine,
+                          inspect=inspect, glint="AUTO", name=stem.replace("_", " ").title()))
+    return added
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--pack", action="append", default=[], help="zip или папка ресурспака")
@@ -245,6 +308,7 @@ def main():
     ap.add_argument("--per-category", type=int, default=0, help="максимум новых на категорию из каждого пака")
     ap.add_argument("--allow-flat", action="store_true", help="брать и плоские (2D) модели")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--mode", choices=("3d", "2d"), default="3d", help="2d: PNG из textures/item (нужен Pillow)")
     args = ap.parse_args()
     root = Path(args.project)
     manifest = root / MANIFEST
@@ -259,6 +323,9 @@ def main():
                 only[name.strip()] = cat.strip()
     added, skipped = [], {}
     for pack in map(Pack, args.pack):
+        if args.mode == "2d":
+            added += import_2d(pack, root, known, args.dry_run)
+            continue
         counts = {}
         for path in pack.models():
             stem = posixpath.basename(path)[:-5]

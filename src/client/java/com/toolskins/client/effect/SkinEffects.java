@@ -4,6 +4,7 @@ import com.toolskins.client.anim.HandAnimator;
 import com.toolskins.client.anim.HandAnimator.MineAnim;
 import com.toolskins.client.config.GlintMode;
 import com.toolskins.client.config.SkinConfig;
+import com.toolskins.client.config.Stats;
 import com.toolskins.client.skin.Skin;
 import com.toolskins.client.skin.SkinManager;
 import net.fabricmc.fabric.api.event.client.player.ClientPlayerBlockBreakEvents;
@@ -34,13 +35,17 @@ public final class SkinEffects {
 		ClientPlayerBlockBreakEvents.AFTER.register((world, player, pos, state) -> {
 			Skin skin = SkinManager.activeSkin(player.getMainHandStack());
 			if (skin == null) return;
+			Stats.addBlock(skin.model().getPath());
 			burst(world, skin.particle(), pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 12, 0.9, 0, 0.05, 0);
 			SkinSounds.blockBreak(skin);
 		});
 		AttackEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
 			if (world.isClient() && !player.isSpectator() && world instanceof ClientWorld clientWorld) {
 				Skin skin = SkinManager.activeSkin(player.getStackInHand(hand));
-				if (skin != null) hitEntity(clientWorld, player, skin, entity);
+				if (skin != null) {
+					Stats.addHit(skin.model().getPath());
+					hitEntity(clientWorld, player, skin, entity);
+				}
 			}
 			return ActionResult.PASS;
 		});

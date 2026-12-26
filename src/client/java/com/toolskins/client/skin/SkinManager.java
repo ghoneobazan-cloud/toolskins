@@ -20,6 +20,12 @@ public final class SkinManager {
 	public static final int PROFILE_COUNT = 3;
 	public static final int INHERIT = -1;
 
+	/** Номер скина из пиксель-редактора; не сдвигается при импорте новых скинов. */
+	public static final int CUSTOM = 10000;
+
+	private static final Skin[] CUSTOM_SKINS = new Skin[ToolCategory.VALUES.length];
+	private static ToolCategory tryCategory;
+	private static int tryNumber;
 	private static final Skin[][] SKINS = new Skin[ToolCategory.VALUES.length][];
 	private static final int[][][] BINDINGS =
 			new int[PROFILE_COUNT][ToolCategory.VALUES.length][Material.VALUES.length];
@@ -40,6 +46,9 @@ public final class SkinManager {
 			}
 			addImported(category, list);
 			SKINS[category.ordinal()] = list.toArray(new Skin[0]);
+			CUSTOM_SKINS[category.ordinal()] = new Skin(CUSTOM, CustomSkins.id(category), SwingStyle.SLASH, 1f,
+					ParticleTypes.CRIT, Rarity.EPIC, SkinAnims.attack(category, 1), SkinAnims.mine(category, 1),
+					SkinAnims.inspect(category, 1), GlintMode.AUTO);
 		}
 		for (int[][] profile : BINDINGS) {
 			for (int[] row : profile) {
@@ -68,7 +77,7 @@ public final class SkinManager {
 	}
 
 	public static Skin skin(ToolCategory category, int number) {
-		return SKINS[category.ordinal()][number - 1];
+		return number == CUSTOM ? CUSTOM_SKINS[category.ordinal()] : SKINS[category.ordinal()][number - 1];
 	}
 
 	public static int activeProfile() {
@@ -84,7 +93,7 @@ public final class SkinManager {
 	}
 
 	public static void bind(int profile, ToolCategory category, Material material, int number) {
-		if (number > count(category) || number < INHERIT) return;
+		if ((number > count(category) && number != CUSTOM) || number < INHERIT) return;
 		if (material == Material.ALL && number == INHERIT) number = 0;
 		BINDINGS[profile][category.ordinal()][material.ordinal()] = number;
 	}
@@ -94,9 +103,16 @@ public final class SkinManager {
 	}
 
 	public static int effective(ToolCategory category, Material material) {
+		if (category == tryCategory) return tryNumber;
 		int[] row = BINDINGS[activeProfile][category.ordinal()];
 		int number = row[material.ordinal()];
 		return number == INHERIT ? row[Material.ALL.ordinal()] : number;
+	}
+
+	/** Временная примерка: не сохраняется в конфиг. null снимает. */
+	public static void tryOn(ToolCategory category, int number) {
+		tryCategory = category;
+		tryNumber = number;
 	}
 
 	/** Скин для стека или null. Предметы с чужой моделью (сервер, датапак) не трогаем. */

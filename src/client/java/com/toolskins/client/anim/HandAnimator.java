@@ -40,6 +40,8 @@ public final class HandAnimator {
 
 	private static final Quaternionf ROTATION = new Quaternionf();
 	private static final Pose POSE = new Pose();
+	private static final Pose[] SMOOTH = {new Pose(), new Pose()};
+	private static final long[] smoothTime = new long[2];
 	private static final Item[] lastItem = new Item[2];
 	private static final long[] equipStart = new long[2];
 
@@ -176,234 +178,147 @@ public final class HandAnimator {
 
 		if (main && inspecting) {
 			float u = (now - inspectStart) * 1e-9f / INSPECT_SECONDS;
-			if (u >= 1f || vanillaSwing > 0f) {
-				inspecting = false;
-			} else {
-				inspect(POSE, skin == null ? InspectAnim.TWIRL : skin.inspect(), u);
-				push(matrices, POSE, side);
-				return;
+			if (u >= 1f || vanillaSwing > 0f) inspecting = false;
+			else inspect(POSE, skin == null ? InspectAnim.TWIRL : skin.inspect(), u);
+		}
+		if (skin != null) {
+			float age = (now - equipStart[index]) / (float) EQUIP_NANOS;
+			if (age < 1f) equip(matrices, Math.max(0f, age), side, skin.rarity());
+			if (main && !inspecting) {
+				float weight = prevMineWeight + (mineWeight - prevMineWeight) * tickDelta;
+				if (skin.mine() != MineAnim.DEFAULT && weight > 0f) {
+					mine(POSE, skin.mine(), (mineTicks + tickDelta) * 0.05f);
+					POSE.weight(weight);
+				} else if (attackActive()) {
+					attack(POSE, attack, (now - attackStart) * 1e-9f / attack.seconds, combo, attackCrit);
+				}
 			}
 		}
-		if (skin == null) return;
-
-		float age = (now - equipStart[index]) / (float) EQUIP_NANOS;
-		if (age < 1f) equip(matrices, Math.max(0f, age), side, skin.rarity());
-		if (!main) return;
-
-		float weight = prevMineWeight + (mineWeight - prevMineWeight) * tickDelta;
-		if (skin.mine() != MineAnim.DEFAULT && weight > 0f) {
-			mine(POSE, skin.mine(), (mineTicks + tickDelta) * 0.05f);
-			POSE.weight(weight);
-			push(matrices, POSE, side);
-		} else if (attackActive()) {
-			float u = (now - attackStart) * 1e-9f / attack.seconds;
-			attack(POSE, attack, u, combo, attackCrit);
-			push(matrices, POSE, side);
-		}
+		push(matrices, index, now, side);
 	}
 
-	private static void push(MatrixStack matrices, Pose p, int side) {
-		matrices.translate(p.x * side, p.y, p.z);
-		rotate(matrices, p.rx, p.ry * side, p.rz * side);
+	/** Поза догоняет цель экспоненциально: прерванная анимация не «телепортирует» модель. */
+	private static void push(MatrixStack matrices, int index, long now, int side) {
+		Pose c = SMOOTH[index];
+		float dt = Math.min((now - smoothTime[index]) * 1e-9f, 0.1f);
+		smoothTime[index] = now;
+		float k = 1f - (float) Math.exp(-dt * 20f);
+		c.x += (POSE.x - c.x) * k;
+		c.y += (POSE.y - c.y) * k;
+		c.z += (POSE.z - c.z) * k;
+		c.rx = wrap(c.rx + wrap(POSE.rx - c.rx) * k);
+		c.ry = wrap(c.ry + wrap(POSE.ry - c.ry) * k);
+		c.rz = wrap(c.rz + wrap(POSE.rz - c.rz) * k);
+		matrices.translate(c.x * side, c.y, c.z);
+		rotate(matrices, c.rx, c.ry * side, c.rz * side);
 	}
 
 	// ------------------------------------------------- математика поз (общая с меню)
 
-	public static void mine(Pose p, MineAnim anim, float t) {
+	public static void mine(Pose p, HandAnimator.MineAnim anim, float t) {
 		p.reset();
-		switch (anim) {
-			case JACKHAMMER -> {
-				float kick = Math.abs(sin(t * PI * 13f));
-				p.x = noise(t * 3.1f) * 0.018f;
-				p.y = noise(t * 2.3f + 5f) * 0.018f;
-				p.z = -0.30f + kick * 0.13f;
-				p.rx = -48f;
-				p.rz = (t * 540f) % 360f;
+		switch (anim.ordinal()) {
+			case 1 -> { // отбойник: быстрые мягкие толчки без вращения по кругу
+				float hit = 0.5f - 0.5f * cos(t * 13f);
+				set(p, 0.006f * sin(t * 7f), 0.004f * sin(t * 9f), -0.14f - 0.07f * hit,
+						-38f - 4f * hit, 0f, 8f * sin(t * 6f));
 			}
-			case LASER_CUT -> {
-				float sweep = sin(t * PI * 1.8f);
-				p.x = sweep * 0.18f + noise(t * 4f) * 0.004f;
-				p.y = 0.04f + noise(t * 5f + 2f) * 0.004f;
-				p.z = -0.25f;
-				p.rx = -35f;
-				p.ry = -sweep * 24f;
-				p.rz = 45f;
+			case 2 -> { // лазерный рез
+				float s = sin(t * PI * 1.8f);
+				set(p, 0.10f * s, 0.02f, -0.14f, -28f, -16f * s, 24f);
 			}
-			case CHAINSAW_SAW -> {
-				float c = frac(t * 4.5f);
-				float saw = c < 0.5f ? c * 2f : 2f - c * 2f;
-				float snag = frac(t / 0.7f);
-				float jolt = snag < 0.16f ? sin(snag / 0.16f * PI) : 0f;
-				p.x = -0.10f + noise(t * 3.7f) * 0.012f;
-				p.y = 0.06f + jolt * 0.08f;
-				p.z = -0.16f - saw * 0.22f + jolt * 0.10f;
-				p.rx = -80f + jolt * 12f;
-				p.ry = 8f;
-				p.rz = jolt * 9f;
+			case 3 -> { // пила
+				float saw = 0.5f - 0.5f * cos(t * 4.5f * 2f * PI);
+				float k = bump(frac(t / 0.7f), 0f, 0.3f);
+				set(p, -0.06f, 0.03f + 0.04f * k, -0.10f - 0.12f * saw + 0.05f * k,
+						-55f + 8f * k, 6f, 6f * k);
 			}
-			case HEAVY_PICK -> {
-				float c = frac(t / HEAVY_PICK_PERIOD);
-				if (c < 0.55f) {
-					float k = seg(c, 0f, 0.55f);
-					p.rx = lerp(-10f, 62f, k);
-					p.y = 0.22f * k;
-					p.z = 0.08f * k;
-				} else if (c < 0.70f) {
-					float k = (c - 0.55f) / 0.15f;
-					k *= k * k;
-					p.rx = lerp(62f, -78f, k);
-					p.y = lerp(0.22f, -0.10f, k);
-					p.z = lerp(0.08f, -0.28f, k);
-				} else if (c < 0.84f) {
-					// упругий отскок на ~8 градусов
-					float k = sin((c - 0.70f) / 0.14f * PI);
-					p.rx = -78f + 8f * k;
-					p.y = -0.10f + 0.03f * k;
-					p.z = -0.28f + 0.05f * k;
-				} else {
-					float k = seg(c, 0.84f, 1f);
-					p.rx = lerp(-78f, -10f, k);
-					p.y = lerp(-0.10f, 0f, k);
-					p.z = lerp(-0.28f, 0f, k);
-				}
+			case 4 -> { // тяжёлая кирка: замах, удар, отдача, возврат
+				float f = frac(t / 0.75f);
+				float up = ease(seg(f, 0f, 0.5f)), down = ease(seg(f, 0.5f, 0.7f)), back = ease(seg(f, 0.74f, 1f));
+				float rest = 1f - back, recoil = bump(f, 0.7f, 0.84f);
+				set(p, 0f, mix(0.12f * up, -0.07f, down) * rest, mix(0.05f * up, -0.18f, down) * rest,
+						mix(38f * up, -52f, down) * rest + 5f * recoil, 0f, 0f);
 			}
-			default -> swing(p, frac(t / 0.3f));
+			default -> arc(p, frac(t / 0.3f));
 		}
 	}
 
-	/** Приближение ванильного взмаха (для меню и режима DEFAULT в тестах). */
-	private static void swing(Pose p, float u) {
-		float a = sin((float) Math.sqrt(u) * PI);
-		p.x = -0.3f * a;
-		p.y = 0.15f * sin((float) Math.sqrt(u) * PI * 2f);
-		p.z = -0.1f * sin(u * PI);
-		p.rx = -70f * a;
-		p.rz = 20f * a;
+	private static void arc(Pose p, float f) {
+		float s = bump(f, 0f, 1f), e = smooth(s);
+		set(p, -0.12f * e, 0.05f * e, -0.08f * e, -45f * e, 0f, 12f * e);
 	}
 
-	public static void attack(Pose p, AttackAnim anim, float u, int comboIndex, boolean crit) {
+	public static void attack(Pose p, HandAnimator.AttackAnim anim, float raw, int combo, boolean crit) {
 		p.reset();
-		u = clamp(u);
-		float env = seg(u, 0f, 0.18f) * (1f - seg(u, 0.70f, 1f));
-		switch (anim) {
-			case THRUST -> {
-				float jab = sin(clamp((u - 0.12f) / 0.7f) * PI);
-				p.x = -0.18f * env;
-				p.y = 0.08f * env;
-				p.z = 0.10f * env - 0.62f * jab;
-				p.rx = -86f * env;
+		float t = clamp(raw);
+		float w = ease(seg(t, 0f, 0.25f)) * (1f - ease(seg(t, 0.65f, 1f)));
+		float go = ease(seg(t, 0.12f, 0.72f));
+		switch (anim.ordinal()) {
+			case 1 -> set(p, -0.10f * w, 0.04f * w, 0.06f * w - 0.34f * bump(t, 0.15f, 0.8f), -70f * w, 0f, 0f);
+			case 2 -> set(p, mix(0.10f, -0.16f, go) * w, mix(-0.18f, 0.12f, go) * w, -0.10f * w,
+					mix(-40f, 20f, go) * w, 35f * go * w, mix(-30f, 30f, go) * w);
+			case 3 -> {
+				float d = (combo & 1) == 1 ? 1f : -1f;
+				set(p, -0.10f * w - 0.12f * d * (go - 0.5f) * w, (0.08f - 0.14f * go) * w, -0.12f * w,
+						-32f * w, d * mix(-22f, 22f, go) * w, d * mix(-22f, 55f, go) * w);
 			}
-			case UPPERCUT -> {
-				float k = seg(u, 0.12f, 0.70f);
-				p.x = lerp(0.20f, -0.35f, k) * env;
-				p.y = lerp(-0.32f, 0.32f, k) * env;
-				p.z = -0.15f * env;
-				p.rx = lerp(-55f, 30f, k) * env;
-				p.ry = lerp(0f, 65f, k) * env;
-				p.rz = lerp(-45f, 50f, k) * env;
+			case 4 -> {
+				float spin = ease(seg(t, 0f, 0.9f));
+				set(p, -0.12f * w, 0.04f * w, -0.12f * w, -35f * w, spin * (crit ? 720f : 360f), 12f * w);
 			}
-			case DOUBLE_SLASH -> {
-				float dir = (comboIndex & 1) == 1 ? 1f : -1f;
-				float k = seg(u, 0.10f, 0.72f);
-				p.x = (dir > 0f ? lerp(0.20f, -0.60f, k) : lerp(-0.60f, 0.20f, k)) * env;
-				p.y = (0.14f - 0.24f * k) * env;
-				p.z = -0.20f * env;
-				p.rx = -40f * env;
-				p.ry = dir * lerp(-35f, 35f, k) * env;
-				p.rz = dir * lerp(-35f, 90f, k) * env;
+			case 5 -> {
+				float up = ease(seg(t, 0f, 0.4f)), down = ease(seg(t, 0.42f, 0.62f)), rest = 1f - ease(seg(t, 0.72f, 1f));
+				float shake = bump(t, 0.62f, 0.78f);
+				set(p, -0.10f * up * rest, mix(0.14f * up, -0.14f, down) * rest, mix(0.04f * up, -0.20f, down) * rest,
+						mix(42f * up, -65f, down) * rest + 5f * shake, 0f, 0f);
 			}
-			case SPIN_360 -> {
-				float spin = seg(u, 0f, 0.58f);
-				float hit = sin(clamp((u - 0.55f) / 0.45f) * PI);
-				p.x = -0.22f * env;
-				p.y = 0.10f * env - 0.12f * hit;
-				p.z = -0.20f * hit;
-				p.ry = spin * (crit ? 720f : 360f);
-				p.rx = -75f * hit;
-				p.rz = 20f * hit;
-			}
-			case HEAVY_SLAM -> {
-				float up = seg(u, 0f, 0.42f);
-				float k = clamp((u - 0.45f) / 0.15f);
-				k *= k;
-				float back = seg(u, 0.76f, 1f);
-				float recoil = sin(clamp((u - 0.60f) / 0.16f) * PI);
-				p.x = -0.20f * up * (1f - back);
-				p.y = lerp(0.32f * up, -0.22f, k) * (1f - back) + 0.05f * recoil;
-				p.z = lerp(0.10f * up, -0.30f, k) * (1f - back);
-				p.rx = lerp(78f * up, -96f, k) * (1f - back) + 10f * recoil;
-			}
-			default -> swing(p, u);
+			default -> arc(p, t);
 		}
 	}
 
-	public static void inspect(Pose p, InspectAnim anim, float u) {
+	public static void inspect(Pose p, HandAnimator.InspectAnim anim, float raw) {
 		p.reset();
-		u = clamp(u);
-		float env = seg(u, 0f, 0.15f) * (1f - seg(u, 0.85f, 1f));
-		switch (anim) {
-			case TWIRL -> {
-				float air = sin(clamp((u - 0.46f) / 0.34f) * PI);
-				float dip = sin(clamp((u - 0.80f) / 0.10f) * PI);
-				p.x = -0.28f * env;
-				p.y = 0.08f * env + 0.46f * air - 0.07f * dip;
-				p.ry = 360f * seg(u, 0.12f, 0.44f);
-				p.rz = 720f * seg(u, 0.46f, 0.80f);
-			}
-			case CHECK_EDGE -> {
-				p.x = -0.40f * env;
-				p.y = 0.12f * env + 0.015f * sin(u * PI * 8f) * env;
-				p.z = 0.16f * env;
-				p.rx = 10f * sin(u * PI * 4f) * env;
-				p.ry = (45f + 55f * sin(u * PI * 3f)) * env;
-				p.rz = 25f * sin(u * PI) * env;
-			}
-			case REV_UP -> {
-				float ramp = seg(u, 0.10f, 0.80f) * env;
-				p.x = -0.25f * env + noise(u * 11f) * 0.035f * ramp;
-				p.y = 0.05f * env + noise(u * 13f + 3f) * 0.035f * ramp;
-				p.z = -0.06f * env + noise(u * 17f + 7f) * 0.02f * ramp;
-				p.rx = -55f * env;
-				p.ry = -25f * env + noise(u * 9f) * 5f * ramp;
-				float a = clamp((u - 0.10f) / 0.75f);
-				p.rz = 1440f * a * a;
-			}
-			case FLIP_BALANCE -> {
-				float k = seg(u, 0.22f, 0.72f);
-				float air = sin(k * PI);
-				float dip = sin(clamp((u - 0.72f) / 0.12f) * PI);
-				p.x = -0.28f * env;
-				p.y = 0.05f * env + 0.20f * air - 0.08f * dip;
-				p.rx = -20f * env + 8f * dip;
-				p.rz = 360f * k;
+		float t = clamp(raw);
+		float w = ease(seg(t, 0f, 0.2f)) * (1f - ease(seg(t, 0.8f, 1f)));
+		switch (anim.ordinal()) {
+			case 0 -> set(p, -0.12f * w, 0.04f * w + 0.12f * bump(t, 0.45f, 0.82f), 0f,
+					0f, 360f * ease(seg(t, 0.12f, 0.48f)), 360f * ease(seg(t, 0.46f, 0.84f)));
+			case 1 -> set(p, -0.16f * w, 0.07f * w, 0.06f * w, 8f * sin(t * PI * 4f) * w,
+					(35f + 35f * sin(t * PI * 2f)) * w, 20f * sin(t * PI) * w);
+			case 2 -> set(p, -0.12f * w + 0.008f * sin(t * 70f) * w, 0.03f * w, -0.04f * w,
+					-45f * w, -20f * w, 720f * ease(seg(t, 0.1f, 0.85f)));
+			default -> {
+				float flip = ease(seg(t, 0.22f, 0.72f));
+				float land = bump(t, 0.72f, 0.86f);
+				set(p, -0.12f * w, 0.03f * w + 0.12f * bump(t, 0.22f, 0.72f) - 0.04f * land, 0f,
+						-18f * w + 6f * land, 0f, 360f * flip);
 			}
 		}
 	}
 
-	private static float sin(float a) {
-		return (float) Math.sin(a);
+	private static void set(Pose p, float x, float y, float z, float rx, float ry, float rz) {
+		p.x = x; p.y = y; p.z = z; p.rx = rx; p.ry = ry; p.rz = rz;
 	}
-
-	private static float noise(float t) {
-		return sin(t * 91.7f) * sin(t * 53.3f + 1.7f);
+	private static float sin(float v) { return (float) Math.sin(v); }
+	private static float cos(float v) { return (float) Math.cos(v); }
+	private static float clamp(float v) { return v < 0f ? 0f : v > 1f ? 1f : v; }
+	private static float frac(float v) { return v - (float) Math.floor(v); }
+	private static float seg(float t, float a, float b) { return clamp((t - a) / (b - a)); }
+	private static float mix(float a, float b, float t) { return a + (b - a) * t; }
+	private static float smooth(float t) { return t * t * (3f - 2f * t); }
+	private static float ease(float t) { // easeInOutCubic
+		float u = 1f - t;
+		return t < 0.5f ? 4f * t * t * t : 1f - 4f * u * u * u;
 	}
-
-	private static float frac(float v) {
-		return v - (float) Math.floor(v);
+	/** Плавный горб 0 → 1 → 0 на отрезке [a, b]. */
+	private static float bump(float t, float a, float b) {
+		float s = sin(seg(t, a, b) * PI);
+		return s * s;
 	}
-
-	private static float clamp(float v) {
-		return v < 0f ? 0f : Math.min(v, 1f);
-	}
-
-	private static float lerp(float a, float b, float t) {
-		return a + (b - a) * t;
-	}
-
-	/** smoothstep на отрезке [a, b]. */
-	private static float seg(float v, float a, float b) {
-		float t = clamp((v - a) / (b - a));
-		return t * t * (3f - 2f * t);
+	static float wrap(float a) {
+		a %= 360f;
+		return a > 180f ? a - 360f : a < -180f ? a + 360f : a;
 	}
 
 	private static void viewModel(MatrixStack matrices, HandTransform t, int side) {

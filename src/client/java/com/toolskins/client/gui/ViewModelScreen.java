@@ -144,7 +144,7 @@ public final class ViewModelScreen extends Screen {
             for (int i = 0; i < buttons.size(); i++) {
                 Ui.Button button = buttons.get(i);
                 if (button.contains(click.x(), click.y())) {
-                    button.action.run();
+                    button.press();
                     return true;
                 }
             }

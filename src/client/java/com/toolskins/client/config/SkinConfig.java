@@ -51,6 +51,7 @@ public final class SkinConfig {
     }
 
     private static void read(JsonObject root) {
+        if (root.has("stats")) Stats.read(root.getAsJsonObject("stats"));
         animations = flag(root, "animations");
         particles = flag(root, "particles");
         sounds = flag(root, "sounds");
@@ -156,6 +157,7 @@ public final class SkinConfig {
         hands.add("main", writeHand(MAIN_HAND));
         hands.add("off", writeHand(OFF_HAND));
         root.add("hands", hands);
+        root.add("stats", Stats.write());
 
         try {
             Files.createDirectories(PATH.getParent());
