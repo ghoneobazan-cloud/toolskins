@@ -1,0 +1,10 @@
+ToolSkins использует модели и текстуры из ресурспаков (анимированные текстуры заменены
+первым кадром, гуи-трансформации подогнаны под слот):
+- Anvil Tools, автор kaufmo. Условия пака: личное использование; распространять изменённые
+  текстуры без согласия автора нельзя.
+- ArcaneForge, автор HanzZEmporium.
+- TooManyRenames (Mickey Joe's Barely Default), автор MushirMickeyJoe.
+Сборка только для личного пользования: не выкладывайте jar и эти файлы в открытый доступ.
+
+Добавлено в 3.5: Tactical 3D Tools (CmdrMCNuggets), 3D Fantasy Weapons (nongko),
+MC Dungeons Weapons (Shadow_236, Kai1907). Только для личного пользования.

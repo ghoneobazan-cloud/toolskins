@@ -1,1 +1,1 @@
-{"model": {"type": "minecraft:model", "model": "toolskins:item/shovel_22"}}
+{"model":{"type":"minecraft:model","model":"toolskins:item/shovel_22","tints":[{"type":"toolskins:aura","mode":"auto"}]}}

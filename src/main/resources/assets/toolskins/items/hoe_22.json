@@ -1,1 +1,1 @@
-{"model": {"type": "minecraft:model", "model": "toolskins:item/hoe_22"}}
+{"model":{"type":"minecraft:model","model":"toolskins:item/hoe_22","tints":[{"type":"toolskins:aura","mode":"pulse"}]}}
