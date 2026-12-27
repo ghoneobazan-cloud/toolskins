@@ -16,6 +16,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.HashMap;
+import java.util.Map;
 import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,7 +35,28 @@ public final class SkinConfig {
     public static final HandTransform MAIN_HAND = new HandTransform();
     public static final HandTransform OFF_HAND = new HandTransform();
 
+    private static final Map<String, SoundMode> SKIN_SOUNDS = new HashMap<>();
+    private static final Map<String, ParticleMode> SKIN_PARTICLES = new HashMap<>();
+
     private SkinConfig() {
+    }
+
+    public static SoundMode soundMode(String id) {
+        SoundMode mode = SKIN_SOUNDS.get(id);
+        return mode == null ? SoundMode.AUTO : mode;
+    }
+
+    public static ParticleMode particleMode(String id) {
+        ParticleMode mode = SKIN_PARTICLES.get(id);
+        return mode == null ? ParticleMode.AUTO : mode;
+    }
+
+    public static void cycleSound(String id) {
+        SKIN_SOUNDS.put(id, soundMode(id).next());
+    }
+
+    public static void cycleParticle(String id) {
+        SKIN_PARTICLES.put(id, particleMode(id).next());
     }
 
     public static void load() {
@@ -62,6 +85,9 @@ public final class SkinConfig {
                 }
             }
         }
+
+        readModes(root, "skinSounds", SoundMode.class, SKIN_SOUNDS);
+        readModes(root, "skinParticles", ParticleMode.class, SKIN_PARTICLES);
 
         if (!root.has("profiles")) {
             // Конфиг 1.0 / 2.0: {"pickaxe": 3, ...} -> профиль 1, все тиры.
@@ -100,6 +126,21 @@ public final class SkinConfig {
             readHand(hands, "main", MAIN_HAND);
             readHand(hands, "off", OFF_HAND);
         }
+    }
+
+    private static <E extends Enum<E>> void readModes(JsonObject root, String key, Class<E> type, Map<String, E> out) {
+        if (!root.has(key)) return;
+        for (Map.Entry<String, JsonElement> e : root.getAsJsonObject(key).entrySet()) {
+            for (E mode : type.getEnumConstants()) {
+                if (mode.name().equalsIgnoreCase(e.getValue().getAsString())) out.put(e.getKey(), mode);
+            }
+        }
+    }
+
+    private static <E extends Enum<E>> JsonObject writeModes(Map<String, E> modes) {
+        JsonObject json = new JsonObject();
+        for (Map.Entry<String, E> e : modes.entrySet()) json.addProperty(e.getKey(), e.getValue().name());
+        return json;
     }
 
     private static boolean flag(JsonObject root, String key) {
@@ -157,6 +198,8 @@ public final class SkinConfig {
         hands.add("main", writeHand(MAIN_HAND));
         hands.add("off", writeHand(OFF_HAND));
         root.add("hands", hands);
+        root.add("skinSounds", writeModes(SKIN_SOUNDS));
+        root.add("skinParticles", writeModes(SKIN_PARTICLES));
         root.add("stats", Stats.write());
 
         try {

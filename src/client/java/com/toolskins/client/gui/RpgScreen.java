@@ -40,6 +40,18 @@ public final class RpgScreen extends Screen {
 	private static int page;
 	/** Вкладка: false = 3D модели, true = 2D классика. */
 	private static boolean flatMode;
+	/** 2D: все 50 скинов сразу, строка на категорию. */
+	private static boolean showAll;
+	private static final int ALL_COLS = 10;
+
+	/** Первый экран: только кнопки-иконки инструментов. */
+	private boolean home = true;
+	private final OrderedText[] homeLabels = new OrderedText[ToolCategory.VALUES.length];
+	private final int[] homeLabelWidths = new int[ToolCategory.VALUES.length];
+	private int homeX, homeY, homeW;
+	private int gap = GAP;
+	private Ui.Button skinSoundButton;
+	private Ui.Button skinParticleButton;
 
 	private final KeyBinding openKey;
 	private final List<Ui.Button> buttons = new ArrayList<>();
@@ -123,6 +135,11 @@ public final class RpgScreen extends Screen {
 	protected void init() {
 		buttons.clear();
 		sortSkins();
+		test = TEST_NONE;
+		if (home) {
+			initHome();
+			return;
+		}
 		// боковой свиток: справа остаётся виден мир
 		panelW = Math.min(width - 4, Math.max(300, Math.min(360, width * 70 / 100)));
 		panelBottom = height - 2;
@@ -143,7 +160,8 @@ public final class RpgScreen extends Screen {
 			Ui.Button tab = add(8 + c.ordinal() * (tabW + 2), 25, tabW, 18, () -> {
 				category = c;
 				page = 0;
-				refresh();
+				showAll = false;
+				init();
 			});
 			tab.icon = new ItemStack(c.previewItem());
 			tabButtons[c.ordinal()] = tab;
@@ -193,11 +211,19 @@ public final class RpgScreen extends Screen {
 		cell = Math.max(19, Math.min(30, (free - 4 * GAP) / 5));
 		rows = Math.max(1, Math.min(5, (free + GAP) / (cell + GAP)));
 		cols = Math.max(3, Math.min(6, (inner + GAP) / (cell + GAP)));
-		gridX = 8 + (inner - (cols * (cell + GAP) - GAP)) / 2;
+		gap = GAP;
+		if (allView()) {
+			gap = 1;
+			cols = ALL_COLS;
+			rows = ToolCategory.VALUES.length;
+			cell = Math.max(10, Math.min((inner - (cols - 1)) / cols, (bottom - gridTop - rows) / rows));
+		}
+		gridX = 8 + (inner - (cols * (cell + gap) - gap)) / 2;
 
-		add(8, bottom - 16, 20, 15, () -> turn(-1)).label(textRenderer, Text.literal("<"));
+		Ui.Button prev = add(8, bottom - 16, 20, 15, () -> turn(-1)).label(textRenderer, Text.literal("<"));
 		pageButton = add(30, bottom - 16, inner - 44, 15, this::random);
-		add(8 + inner - 20, bottom - 16, 20, 15, () -> turn(1)).label(textRenderer, Text.literal(">"));
+		Ui.Button next = add(8 + inner - 20, bottom - 16, 20, 15, () -> turn(1)).label(textRenderer, Text.literal(">"));
+		prev.visible = next.visible = pageButton.visible = !allView();
 
 		int third = (rightW - 4) / 3;
 		for (int i = 0; i < 3; i++) {
@@ -218,14 +244,49 @@ public final class RpgScreen extends Screen {
 			testButtons[i] = add(rightX + i * (third + 2), bottom - 47, third, 14, () -> startTest(kind))
 					.label(textRenderer, Text.translatable("button.toolskins.test." + tests[i]));
 		}
+		int halfFx = (rightW - 2) / 2;
+		skinSoundButton = add(rightX, bottom - 63, halfFx, 14, () -> {
+			if (inspectedSkin != null) SkinConfig.cycleSound(inspectedSkin.model().getPath());
+			refresh();
+		});
+		skinParticleButton = add(rightX + 2 + halfFx, bottom - 63, halfFx, 14, () -> {
+			if (inspectedSkin != null) SkinConfig.cycleParticle(inspectedSkin.model().getPath());
+			refresh();
+		});
 		refresh();
+	}
+
+	private void initHome() {
+		int tabs = ToolCategory.VALUES.length;
+		int w = Math.min(44, (width - 24) / tabs - 4);
+		homeW = tabs * (w + 4) + 12;
+		homeX = (width - homeW) / 2;
+		homeY = (height - 76) / 2;
+		for (ToolCategory c : ToolCategory.VALUES) {
+			int i = c.ordinal();
+			Ui.Button button = add(homeX + 8 + i * (w + 4), homeY + 26, w, 30, () -> {
+				category = c;
+				showAll = false;
+				page = 0;
+				home = false;
+				init();
+			});
+			button.icon = new ItemStack(c.previewItem());
+			homeLabels[i] = Text.literal(textRenderer.trimToWidth(
+					Text.translatable("tab.toolskins." + c.id()).getString(), w + 3)).asOrderedText();
+			homeLabelWidths[i] = textRenderer.getWidth(homeLabels[i]);
+		}
+	}
+
+	private boolean allView() {
+		return flatMode && showAll;
 	}
 
 	private void mode(boolean flat) {
 		flatMode = flat;
+		showAll = flat;
 		page = 0;
-		sortSkins();
-		refresh();
+		init();
 	}
 
 	private void tryOn() {
@@ -245,6 +306,7 @@ public final class RpgScreen extends Screen {
 	}
 
 	private int pages() {
+		if (allView()) return 1;
 		return Math.max(1, (order[category.ordinal()].length + cols * rows - 1) / (cols * rows));
 	}
 
@@ -269,27 +331,27 @@ public final class RpgScreen extends Screen {
 		test = kind;
 		testStart = System.nanoTime();
 		testTicks = 0;
-		if (kind == TEST_ATTACK) SkinSounds.attack(inspectedSkin.attack());
+		if (kind == TEST_ATTACK) SkinSounds.attack(inspectedSkin);
 	}
 
 	@Override
 	public void tick() {
 		if (test == TEST_NONE || inspectedSkin == null) return;
-		if (test == TEST_MINE) SkinSounds.mine(inspectedSkin.mine(), testTicks);
-		else if (test == TEST_INSPECT) SkinSounds.inspect(inspectedSkin.inspect(), testTicks);
-		else if (testTicks == attackCycleTicks()) SkinSounds.attack(inspectedSkin.attack());
+		if (test == TEST_MINE) SkinSounds.mine(inspectedSkin, testTicks);
+		else if (test == TEST_INSPECT) SkinSounds.inspect(inspectedSkin, testTicks);
+		else if (testTicks == attackCycleTicks()) SkinSounds.attack(inspectedSkin);
 		testTicks++;
 	}
 
 	private int attackCycleTicks() {
-		float seconds = inspectedSkin.attack() == AttackAnim.DEFAULT ? 0.3f : inspectedSkin.attack().seconds;
+		float seconds = HandAnimator.attackOf(inspectedSkin) == AttackAnim.DEFAULT ? 0.3f : HandAnimator.attackOf(inspectedSkin).seconds;
 		return (int) Math.ceil((seconds + 0.25f) * 20f);
 	}
 
 	private void refresh() {
 		page = Math.min(page, pages() - 1);
 		int profile = SkinManager.activeProfile();
-		for (ToolCategory c : ToolCategory.VALUES) tabButtons[c.ordinal()].selected = c == category;
+		for (ToolCategory c : ToolCategory.VALUES) tabButtons[c.ordinal()].selected = !allView() && c == category;
 		mode3dButton.selected = !flatMode;
 		mode2dButton.selected = flatMode;
 		for (Material m : Material.VALUES) {
@@ -310,6 +372,14 @@ public final class RpgScreen extends Screen {
 		inspectedSkin = number > 0 ? SkinManager.skin(category, number) : null;
 		for (Ui.Button button : testButtons) button.visible = inspectedSkin != null;
 		tryButton.visible = inspectedSkin != null;
+		skinSoundButton.visible = skinParticleButton.visible = inspectedSkin != null;
+		if (inspectedSkin != null) {
+			String skinId = inspectedSkin.model().getPath();
+			skinSoundButton.label(textRenderer, Text.translatable("button.toolskins.skin_sound",
+					Text.translatable("sound.toolskins." + lower(SkinConfig.soundMode(skinId)))));
+			skinParticleButton.label(textRenderer, Text.translatable("button.toolskins.skin_fx",
+					Text.translatable("fx.toolskins." + lower(SkinConfig.particleMode(skinId)))));
+		}
 		String stat = "";
 		if (inspectedSkin != null) {
 			String id = inspectedSkin.model().getPath();
@@ -336,9 +406,9 @@ public final class RpgScreen extends Screen {
 			Text rarity = Text.translatable("rarity.toolskins." + lower(skin.rarity()));
 			line(1, inherited ? Text.translatable("status.toolskins.rarity_inherited", rarity) : rarity);
 			line(2, Text.translatable("badge.toolskins.attack",
-					Text.translatable("attack.toolskins." + lower(skin.attack()))));
+					Text.translatable("attack.toolskins." + lower(HandAnimator.attackOf(skin)))));
 			line(3, Text.translatable("badge.toolskins.mine",
-					Text.translatable("mine.toolskins." + lower(skin.mine()))));
+					Text.translatable("mine.toolskins." + lower(HandAnimator.mineOf(skin)))));
 			line(4, Text.translatable("badge.toolskins.inspect",
 					Text.translatable("inspect.toolskins." + lower(skin.inspect()))));
 			line(5, Text.translatable("badge.toolskins.glint",
@@ -376,6 +446,18 @@ public final class RpgScreen extends Screen {
 
 	@Override
 	public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+		if (home) {
+			Ui.panel(context, homeX, homeY, homeW, 76);
+			context.drawText(textRenderer, title, homeX + (homeW - textRenderer.getWidth(title)) / 2,
+					homeY + 12, Ui.INK, false);
+			for (int i = 0; i < buttons.size(); i++) {
+				Ui.Button button = buttons.get(i);
+				button.draw(context, textRenderer, mouseX, mouseY);
+				context.drawText(textRenderer, homeLabels[i], button.x + (button.w - homeLabelWidths[i]) / 2,
+						homeY + 60, Ui.INK, false);
+			}
+			return;
+		}
 		Ui.panel(context, 2, 2, panelW, panelBottom - 2);
 		Ui.runes(context, 12, 12, Math.max(0, (mode3dButton.x - 18) / 6), Ui.INK);
 		renderGrid(context, mouseX, mouseY);
@@ -384,32 +466,54 @@ public final class RpgScreen extends Screen {
 	}
 
 	private void renderGrid(DrawContext context, int mouseX, int mouseY) {
+		if (allView()) {
+			for (int r = 0; r < ToolCategory.VALUES.length; r++) {
+				ToolCategory c = ToolCategory.VALUES[r];
+				int[] list = order[r];
+				int current = SkinManager.effective(c, material);
+				int column = 0;
+				for (int i = 0; i < list.length && column < ALL_COLS; i++) {
+					if (list[i] == SkinManager.CUSTOM) continue;
+					slot(context, c, list[i], current, column++, r, mouseX, mouseY);
+				}
+			}
+			return;
+		}
 		int[] list = order[category.ordinal()];
 		int current = SkinManager.effective(category, material);
 		int per = cols * rows;
 		int first = page * per;
 		for (int i = 0; i < per && first + i < list.length; i++) {
-			int number = list[first + i];
-			int x = gridX + i % cols * (cell + GAP);
-			int y = gridTop + i / cols * (cell + GAP);
-			int color = SkinManager.skin(category, number).rarity().color();
-			boolean hover = mouseX >= x && mouseX < x + cell && mouseY >= y && mouseY < y + cell;
-			context.fill(x, y, x + cell, y + cell, number == current ? Ui.ACTIVE : hover ? Ui.SLOT_HOVER : Ui.SLOT);
-			Ui.border(context, x, y, cell, cell, color);
-			if (number == current) Ui.border(context, x - 1, y - 1, cell + 2, cell + 2, Ui.GOLD);
-			// без владельца: перелив в сетке статичен и не засоряет атлас иконок
-			context.drawItemWithoutEntity(preview(category, number), x + (cell - 16) / 2, y + (cell - 16) / 2);
+			slot(context, category, list[first + i], current, i % cols, i / cols, mouseX, mouseY);
 		}
+	}
+
+	private void slot(DrawContext context, ToolCategory c, int number, int current, int column, int row,
+			int mouseX, int mouseY) {
+		int x = gridX + column * (cell + gap);
+		int y = gridTop + row * (cell + gap);
+		int color = SkinManager.skin(c, number).rarity().color();
+		boolean hover = mouseX >= x && mouseX < x + cell && mouseY >= y && mouseY < y + cell;
+		context.fill(x, y, x + cell, y + cell, number == current ? Ui.ACTIVE : hover ? Ui.SLOT_HOVER : Ui.SLOT);
+		Ui.border(context, x, y, cell, cell, number == current ? Ui.GOLD : color);
+		float scale = Math.min(1f, (cell - 2) / 16f);
+		Matrix3x2fStack matrices = context.getMatrices();
+		matrices.pushMatrix();
+		matrices.translate(x + cell / 2f, y + cell / 2f);
+		matrices.scale(scale, scale);
+		// без владельца: перелив в сетке статичен и не засоряет атлас иконок
+		context.drawItemWithoutEntity(preview(c, number), -8, -8);
+		matrices.popMatrix();
 	}
 
 	private void renderInspector(DrawContext context) {
 		int x = rightX;
 		int y = 25;
 		int w = rightW;
-		int textTop = bottom - 79;
+		int textTop = bottom - 95;
 		// бейджи анимаций показываются, только если хватает высоты
 		boolean badges = inspectedSkin != null && textTop - y > 66;
-		int h = Math.max(20, textTop - y - 2 - (badges ? 22 : 0));
+		int h = Math.max(12, textTop - y - 2 - (badges ? 22 : 0));
 		context.fill(x, y, x + w, y + h, Ui.IRON);
 		Ui.border(context, x, y, w, h, inspectedColor);
 
@@ -445,7 +549,7 @@ public final class RpgScreen extends Screen {
 		context.drawText(textRenderer, lines[0], x + (w - lineWidths[0]) / 2, textTop, Ui.INK, false);
 		context.fill(x, textTop + 9, x + w, textTop + 19, Ui.IRON);
 		context.drawTextWithShadow(textRenderer, lines[1], x + (w - lineWidths[1]) / 2, textTop + 10, inspectedColor);
-		if (statLine != null) {
+		if (statLine != null && textTop > 55) {
 			context.drawText(textRenderer, statLine, x + (w - statWidth) / 2, textTop + 21, Ui.INK, false);
 		}
 	}
@@ -456,13 +560,13 @@ public final class RpgScreen extends Screen {
 		float t = (System.nanoTime() - testStart) * 1e-9f;
 		if (test == TEST_MINE) {
 			if (t >= 3f) test = TEST_NONE;
-			else HandAnimator.mine(pose, inspectedSkin.mine(), t);
+			else HandAnimator.mine(pose, HandAnimator.mineOf(inspectedSkin), t);
 		} else if (test == TEST_INSPECT) {
 			if (t >= HandAnimator.INSPECT_SECONDS) test = TEST_NONE;
-			else HandAnimator.inspect(pose, inspectedSkin.inspect(), t / HandAnimator.INSPECT_SECONDS);
+			else HandAnimator.inspect(pose, inspectedSkin, t / HandAnimator.INSPECT_SECONDS);
 		} else {
 			// два удара подряд, чтобы было видно комбо
-			AttackAnim anim = inspectedSkin.attack();
+			AttackAnim anim = HandAnimator.attackOf(inspectedSkin);
 			float seconds = anim == AttackAnim.DEFAULT ? 0.3f : anim.seconds;
 			float cycle = attackCycleTicks() / 20f;
 			int hit = (int) (t / cycle);
@@ -514,15 +618,31 @@ public final class RpgScreen extends Screen {
 				return true;
 			}
 		}
-		int x = (int) click.x() - gridX;
-		int y = (int) click.y() - gridTop;
-		int step = cell + GAP;
-		if (x >= 0 && y >= 0 && x / step < cols && y / step < rows && x % step < cell && y % step < cell) {
-			int index = page * cols * rows + y / step * cols + x / step;
-			if (index < order[category.ordinal()].length) {
-				SkinSounds.ui();
-				choose(order[category.ordinal()][index]);
-				return true;
+		if (!home) {
+			int x = (int) click.x() - gridX;
+			int y = (int) click.y() - gridTop;
+			int step = cell + gap;
+			if (x >= 0 && y >= 0 && x / step < cols && y / step < rows && x % step < cell && y % step < cell) {
+				if (allView()) {
+					ToolCategory c = ToolCategory.VALUES[y / step];
+					int column = 0;
+					for (int number : order[c.ordinal()]) {
+						if (number == SkinManager.CUSTOM) continue;
+						if (column++ == x / step) {
+							category = c;
+							SkinSounds.ui();
+							choose(number);
+							return true;
+						}
+					}
+				} else {
+					int index = page * cols * rows + y / step * cols + x / step;
+					if (index < order[category.ordinal()].length) {
+						SkinSounds.ui();
+						choose(order[category.ordinal()][index]);
+						return true;
+					}
+				}
 			}
 		}
 		return super.mouseClicked(click, doubled);

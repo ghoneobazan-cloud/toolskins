@@ -21,7 +21,7 @@ final class Ui {
     private static final int PAPER_TOP = 0xF5DCC38C;
     private static final int PAPER_BOTTOM = 0xF5B8995F;
     /** Глубина зазубрин края; повторяется по кругу, без Random в render(). */
-    private static final int[] TEAR = {0, 2, 1, 3, 1, 0, 1, 2, 0, 1, 3, 2, 0, 1, 0, 2, 1};
+    private static final int[] TEAR = {0, 3, 1, 5, 2, 0, 1, 4, 0, 2, 5, 3, 0, 1, 0, 4, 2};
     /** Руны 3x5: пять строк по три бита. */
     private static final int[] RUNES = {0b100_110_101_110_100, 0b101_111_010_010_010, 0b010_111_010_111_010,
             0b110_101_110_101_101, 0b001_011_101_011_001};
@@ -38,18 +38,18 @@ final class Ui {
 
     /** Свиток с рваными краями в кованой раме с медными заклёпками. */
     static void panel(DrawContext context, int x, int y, int w, int h) {
-        context.fillGradient(x + 3, y + 3, x + w - 3, y + h - 3, PAPER_TOP, PAPER_BOTTOM);
+        context.fillGradient(x + 5, y + 5, x + w - 5, y + h - 5, PAPER_TOP, PAPER_BOTTOM);
         for (int i = 0, px = x; px < x + w; i++, px += 3) {
             int end = Math.min(px + 3, x + w);
-            context.fill(px, y + TEAR[i % TEAR.length], end, y + 4, IRON);
-            context.fill(px, y + h - 4, end, y + h - TEAR[(i + 5) % TEAR.length], IRON);
+            context.fill(px, y + TEAR[i % TEAR.length], end, y + 6, IRON);
+            context.fill(px, y + h - 6, end, y + h - TEAR[(i + 5) % TEAR.length], IRON);
         }
-        for (int i = 0, py = y + 4; py < y + h - 4; i++, py += 3) {
-            int end = Math.min(py + 3, y + h - 4);
-            context.fill(x + TEAR[(i + 9) % TEAR.length], py, x + 4, end, IRON);
-            context.fill(x + w - 4, py, x + w - TEAR[(i + 13) % TEAR.length], end, IRON);
+        for (int i = 0, py = y + 6; py < y + h - 6; i++, py += 3) {
+            int end = Math.min(py + 3, y + h - 6);
+            context.fill(x + TEAR[(i + 9) % TEAR.length], py, x + 6, end, IRON);
+            context.fill(x + w - 6, py, x + w - TEAR[(i + 13) % TEAR.length], end, IRON);
         }
-        border(context, x + 4, y + 4, w - 8, h - 8, IRON_LIGHT);
+        border(context, x + 6, y + 6, w - 12, h - 12, IRON_LIGHT);
         for (int corner = 0; corner < 4; corner++) {
             int cx = (corner & 1) == 0 ? x + 2 : x + w - 7;
             int cy = (corner & 2) == 0 ? y + 2 : y + h - 7;

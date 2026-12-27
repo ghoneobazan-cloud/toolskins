@@ -6,6 +6,7 @@ import com.toolskins.client.effect.SkinSounds;
 import com.toolskins.client.skin.Rarity;
 import com.toolskins.client.skin.Skin;
 import com.toolskins.client.skin.SkinManager;
+import com.toolskins.client.skin.SwingStyle;
 import com.toolskins.client.skin.ToolCategory;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
@@ -33,8 +34,10 @@ public final class HandAnimator {
 	public enum InspectAnim { TWIRL, CHECK_EDGE, REV_UP, FLIP_BALANCE }
 
 	public static final float INSPECT_SECONDS = 2.4f;
-	/** Период тяжёлого удара киркой; удар приходится на 0.70 цикла. */
-	public static final float HEAVY_PICK_PERIOD = 0.75f;
+	/** Один цикл замах-удар: 9 тиков, удар приходится на 5-й. */
+	public static final int STRIKE_TICKS = 9;
+	public static final int IMPACT_TICK = 5;
+	private static final float STRIKE_SECONDS = STRIKE_TICKS * 0.05f;
 
 	private static final long EQUIP_NANOS = 380_000_000L;
 	private static final float RAD = 0.017453292f;
@@ -114,6 +117,30 @@ public final class HandAnimator {
 		}
 	}
 
+	/** Бур (отбойник): модель никогда не вращается. */
+	public static boolean isDrill(Skin skin) {
+		return skin.swing() == SwingStyle.DRILL;
+	}
+
+	/** Копание: у буров перфоратор, у всех остальных замах и удар. */
+	public static MineAnim mineOf(Skin skin) {
+		return isDrill(skin) ? MineAnim.JACKHAMMER : MineAnim.HEAVY_PICK;
+	}
+
+	public static AttackAnim attackOf(Skin skin) {
+		return isDrill(skin) && skin.attack() == AttackAnim.SPIN_360 ? AttackAnim.THRUST : skin.attack();
+	}
+
+	/** true, пока идёт копание (включая паузу между блоками при зажатой кнопке). */
+	public static boolean isMining() {
+		return mineHold > 0;
+	}
+
+	public static void inspect(Pose p, Skin skin, float raw) {
+		inspect(p, skin.inspect(), raw);
+		if (isDrill(skin)) p.spinLong = p.spinFlat = 0f;
+	}
+
 	public static int mineTicks() {
 		return mineTicks;
 	}
@@ -127,17 +154,18 @@ public final class HandAnimator {
 
 	public static void startAttack(Skin skin, boolean crit) {
 		inspecting = false;
-		if (skin.attack() == AttackAnim.DEFAULT) return;
+		AttackAnim next = attackOf(skin);
+		if (next == AttackAnim.DEFAULT) return;
 		long now = System.nanoTime();
 		// Один клик может прийти дважды (callback и тик): второй только добавляет крит.
-		if (now - attackStart < 90_000_000L && attack == skin.attack()) {
+		if (now - attackStart < 90_000_000L && attack == next) {
 			attackCrit |= crit;
 			return;
 		}
 		combo = now - lastAttack > 1_500_000_000L ? 1 : combo + 1;
 		lastAttack = now;
 		attackStart = now;
-		attack = skin.attack();
+		attack = next;
 		attackCrit = crit;
 	}
 
@@ -154,7 +182,7 @@ public final class HandAnimator {
 		if (hand != Hand.MAIN_HAND || !SkinConfig.animations || player.isUsingItem()) return swing;
 		Skin skin = SkinManager.activeSkin(player.getMainHandStack());
 		if (skin == null) return swing;
-		boolean mining = skin.mine() != MineAnim.DEFAULT && mineWeight > 0f;
+		boolean mining = mineWeight > 0f;
 		if (mining || attackActive() || inspecting) return 0f;
 		return swing;
 	}
@@ -195,16 +223,18 @@ public final class HandAnimator {
 		if (main && inspecting) {
 			float u = (now - inspectStart) * 1e-9f / INSPECT_SECONDS;
 			if (u >= 1f || vanillaSwing > 0f) inspecting = false;
-			else inspect(POSE, skin == null ? defaultInspect(stack) : skin.inspect(), u);
+			else if (skin == null) inspect(POSE, defaultInspect(stack), u);
+			else inspect(POSE, skin, u);
 		}
 		if (skin != null) {
 			float age = (now - equipStart[index]) / (float) EQUIP_NANOS;
-			if (age < 1f) equip(matrices, Math.max(0f, age), side, skin.rarity());
+			if (age < 1f) equip(matrices, Math.max(0f, age), side, isDrill(skin) ? Rarity.COMMON : skin.rarity());
 			if (main && !inspecting) {
 				float weight = prevMineWeight + (mineWeight - prevMineWeight) * tickDelta;
-				if (skin.mine() != MineAnim.DEFAULT && weight > 0f) {
-					mine(POSE, skin.mine(), (mineTicks + tickDelta) * 0.05f);
+				if (weight > 0f) {
+					mine(POSE, mineOf(skin), (mineTicks + tickDelta) * 0.05f);
 					POSE.weight(weight);
+					POSE.direct = true;
 				} else if (attackActive()) {
 					attack(POSE, attack, (now - attackStart) * 1e-9f / attack.seconds, combo, attackCrit);
 				}
@@ -222,7 +252,7 @@ public final class HandAnimator {
 		Pose c = SMOOTH[index];
 		float dt = Math.min((now - smoothTime[index]) * 1e-9f, 0.1f);
 		smoothTime[index] = now;
-		float k = 1f - (float) Math.exp(-dt * 20f);
+		float k = POSE.direct ? 1f : 1f - (float) Math.exp(-dt * 20f);
 		c.x += (POSE.x - c.x) * k;
 		c.y += (POSE.y - c.y) * k;
 		c.z += (POSE.z - c.z) * k;
@@ -255,32 +285,16 @@ public final class HandAnimator {
 
 	public static void mine(Pose p, HandAnimator.MineAnim anim, float t) {
 		p.reset();
-		switch (anim.ordinal()) {
-			case 1 -> { // бур: выдвинут вперёд, крутится вокруг своей оси и вибрирует
-				set(p, -0.04f, 0.02f, -0.16f, -14f, 0f, 0f);
-				p.spinLong = (t * 900f) % 360f;
-				p.slide = 0.04f * sin(t * 2f * PI * 11f);
-				p.spinning = true;
-			}
-			case 2 -> { // лазерный рез
-				float s = sin(t * PI * 1.8f);
-				set(p, 0.10f * s, 0.02f, -0.14f, -28f, -16f * s, 24f);
-			}
-			case 3 -> { // пила
-				float saw = 0.5f - 0.5f * cos(t * 4.5f * 2f * PI);
-				float k = bump(frac(t / 0.7f), 0f, 0.3f);
-				set(p, -0.06f, 0.03f + 0.04f * k, -0.10f - 0.12f * saw + 0.05f * k,
-						-55f + 8f * k, 6f, 6f * k);
-			}
-			case 4 -> { // тяжёлая кирка: замах, удар, отдача, возврат
-				float f = frac(t / 0.75f);
-				float up = ease(seg(f, 0f, 0.5f)), down = ease(seg(f, 0.5f, 0.7f)), back = ease(seg(f, 0.74f, 1f));
-				float rest = 1f - back, recoil = bump(f, 0.7f, 0.84f);
-				set(p, 0f, mix(0.12f * up, -0.07f, down) * rest, mix(0.05f * up, -0.18f, down) * rest,
-						mix(38f * up, -52f, down) * rest + 5f * recoil, 0f, 0f);
-			}
-			default -> arc(p, frac(t / 0.3f));
+		if (anim == MineAnim.JACKHAMMER) { // перфоратор: выдвинут к блоку, бьёт по Z, рукоять не крутится
+			set(p, 0.015f * sin(t * 2f * PI * 13f), 0.015f * sin(t * 2f * PI * 17f + 1.3f),
+					-0.16f + 0.035f * sin(t * 2f * PI * 9f), -14f, 0f, 0f);
+			return;
 		}
+		float f = frac(t / STRIKE_SECONDS);
+		float up = ease(seg(f, 0f, 0.4f)), down = ease(seg(f, 0.4f, 0.56f)), back = ease(seg(f, 0.74f, 1f));
+		float rest = 1f - back, recoil = bump(f, 0.56f, 0.82f);
+		set(p, 0f, mix(0.14f * up, -0.08f, down) * rest + 0.04f * recoil, mix(0.05f * up, -0.20f, down) * rest,
+				mix(42f * up, -55f, down) * rest + 14f * recoil, 0f, 0f);
 	}
 
 	private static void arc(Pose p, float f) {
@@ -412,6 +426,7 @@ public final class HandAnimator {
 		if (client.player == null || !inspecting) return;
 		ItemStack stack = client.player.getMainHandStack();
 		Skin skin = SkinManager.activeSkin(stack);
-		SkinSounds.inspect(skin == null ? defaultInspect(stack) : skin.inspect(), inspectTicks++);
+		if (skin == null) SkinSounds.inspect(defaultInspect(stack), inspectTicks++);
+		else SkinSounds.inspect(skin, inspectTicks++);
 	}
 }

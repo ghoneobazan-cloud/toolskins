@@ -1,9 +1,11 @@
 package com.toolskins.client.effect;
 
+import com.toolskins.client.anim.HandAnimator;
 import com.toolskins.client.anim.HandAnimator.AttackAnim;
 import com.toolskins.client.anim.HandAnimator.InspectAnim;
 import com.toolskins.client.anim.HandAnimator.MineAnim;
 import com.toolskins.client.config.SkinConfig;
+import com.toolskins.client.config.SoundMode;
 import com.toolskins.client.skin.Rarity;
 import com.toolskins.client.skin.Skin;
 import net.minecraft.client.MinecraftClient;
@@ -14,43 +16,95 @@ import net.minecraft.sound.SoundEvent;
 import net.minecraft.sound.SoundEvents;
 
 public final class SkinSounds {
-	/** Минимум тиков между звуками копания и взмахов. */
+	/** Минимум тиков между взмахами. */
 	private static final int MIN_COOLDOWN = 7;
+	private static final int HUM_TICKS = 40;
+	private static final int SPARK_TICKS = 24;
 
 	private static int soundCooldownTicks;
 	private static int breakCooldownTicks;
-	private static SoundInstance miningSound;
+	private static int humCooldown;
+	private static int sparkCooldown;
+	private static SoundInstance strikeSound;
+	private static SoundInstance humSound;
+	private static SoundInstance sparkSound;
 
 	private SkinSounds() {
 	}
 
-	/** Раз в тик. Отпустили ЛКМ или блок сломан — звук копания обрывается сразу. */
-	static void tick(MinecraftClient client, boolean breaking) {
+	/** Раз в тик. Отпустили ЛКМ: все звуки копания обрываются сразу. */
+	static void tick(MinecraftClient client, boolean mining) {
 		if (soundCooldownTicks > 0) soundCooldownTicks--;
 		if (breakCooldownTicks > 0) breakCooldownTicks--;
-		if (!breaking && miningSound != null) {
-			client.getSoundManager().stop(miningSound);
-			miningSound = null;
+		if (humCooldown > 0) humCooldown--;
+		if (sparkCooldown > 0) sparkCooldown--;
+		if (!mining) {
+			stop(client, strikeSound);
+			stop(client, humSound);
+			stop(client, sparkSound);
+			strikeSound = humSound = sparkSound = null;
+			humCooldown = sparkCooldown = 0;
 		}
+	}
+
+	private static void stop(MinecraftClient client, SoundInstance sound) {
+		if (sound != null) client.getSoundManager().stop(sound);
+	}
+
+	private static boolean muted(Skin skin) {
+		return !SkinConfig.sounds || SkinConfig.soundMode(skin.model().getPath()) == SoundMode.OFF;
+	}
+
+	/** Выбранный звук скина с учётом AUTO. */
+	private static SoundMode resolved(Skin skin) {
+		SoundMode mode = SkinConfig.soundMode(skin.model().getPath());
+		if (mode != SoundMode.AUTO) return mode;
+		return HandAnimator.isDrill(skin) ? SoundMode.HUM : SoundMode.AMETHYST;
 	}
 
 	/** Свист взмаха по воздуху или мобу, не чаще отката. */
 	static void swingOnce(Skin skin) {
 		if (soundCooldownTicks > 0) return;
 		soundCooldownTicks = MIN_COOLDOWN;
-		if (skin.attack() == AttackAnim.DEFAULT) swing(skin);
-		else attack(skin.attack());
+		attack(skin);
 	}
 
-	/** Звук копания. Вызывается только пока isBreakingBlock() == true. */
-	static void mining(MinecraftClient client, MineAnim anim, int tick) {
-		if (soundCooldownTicks > 0 || !SkinConfig.sounds || client.player == null || client.world == null) return;
-		// тяжёлая кирка звучит в момент удара (цикл 15 тиков)
-		if (anim == MineAnim.HEAVY_PICK && tick % 15 != 10) return;
-		soundCooldownTicks = anim == MineAnim.JACKHAMMER ? 6 : 8;
-		miningSound = new PositionedSoundInstance(mineSound(anim), SoundCategory.PLAYERS,
-				mineVolume(anim), minePitch(anim, tick), client.world.getRandom(), client.player.getBlockPos());
-		client.getSoundManager().play(miningSound);
+	public static void attack(Skin skin) {
+		if (muted(skin)) return;
+		if (SkinConfig.soundMode(skin.model().getPath()) == SoundMode.AMETHYST) {
+			play(SoundEvents.BLOCK_AMETHYST_BLOCK_HIT, 1.2f, 0.25f);
+		} else {
+			play(SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, HandAnimator.isDrill(skin) ? 1.6f : 1.1f, 0.25f);
+		}
+	}
+
+	/** Звук копания: гул бура или один удар за цикл замаха. */
+	static void mining(MinecraftClient client, Skin skin, int tick) {
+		if (muted(skin) || client.player == null || client.world == null) return;
+		SoundMode mode = resolved(skin);
+		if (mode == SoundMode.HUM) {
+			if (humCooldown == 0) {
+				humCooldown = HUM_TICKS;
+				humSound = positioned(client, SoundEvents.BLOCK_BEACON_AMBIENT, 1.9f, 0.12f);
+			}
+			if (sparkCooldown == 0) {
+				sparkCooldown = SPARK_TICKS;
+				sparkSound = positioned(client, SoundEvents.BLOCK_GRINDSTONE_USE, 1.6f, 0.12f);
+			}
+		} else if (tick % HandAnimator.STRIKE_TICKS == HandAnimator.IMPACT_TICK) {
+			strikeSound = positioned(client, strike(mode), mode == SoundMode.SWEEP ? 1.3f : 1.1f, 0.25f);
+		}
+	}
+
+	private static SoundEvent strike(SoundMode mode) {
+		return mode == SoundMode.SWEEP ? SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP : SoundEvents.BLOCK_AMETHYST_BLOCK_HIT;
+	}
+
+	private static SoundInstance positioned(MinecraftClient client, SoundEvent sound, float pitch, float volume) {
+		SoundInstance instance = new PositionedSoundInstance(sound, SoundCategory.PLAYERS,
+				volume, pitch, client.world.getRandom(), client.player.getBlockPos());
+		client.getSoundManager().play(instance);
+		return instance;
 	}
 
 	/** Мягкий клик меню: страница и тихий низкий звон. */
@@ -59,57 +113,20 @@ public final class SkinSounds {
 		play(SoundEvents.BLOCK_ANVIL_LAND, 0.6f, 0.25f);
 	}
 
-	/** Свист клинка и лёгкий металлический призвук. */
-	private static void slash(float pitch, float volume) {
-		play(SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, pitch, volume);
-		play(SoundEvents.BLOCK_ANVIL_LAND, 1.9f, 0.25f);
-	}
-
-	static void swing(Skin skin) {
-		switch (skin.swing()) {
-			case SLAM -> slash(0.75f, 0.4f);
-			case THRUST, SPIN, WHIRL -> slash(1.35f, 0.3f);
-			default -> slash(1.1f, 0.3f);
-		}
-	}
-
-	public static void attack(AttackAnim anim) {
-		switch (anim) {
-			case THRUST -> slash(1.45f, 0.35f);
-			case UPPERCUT -> slash(0.95f, 0.4f);
-			case DOUBLE_SLASH -> slash(1.3f, 0.4f);
-			case SPIN_360 -> slash(1.6f, 0.4f);
-			case HEAVY_SLAM -> slash(0.65f, 0.5f);
-			default -> slash(1.1f, 0.3f);
-		}
-	}
-
 	/** Только для теста в меню: у него свой счётчик тиков. */
-	public static void mine(MineAnim anim, int tick) {
-		boolean now = anim == MineAnim.HEAVY_PICK ? tick % 15 == 10 : tick % (anim == MineAnim.JACKHAMMER ? 6 : 8) == 0;
-		if (now) play(mineSound(anim), minePitch(anim, tick), mineVolume(anim));
+	public static void mine(Skin skin, int tick) {
+		if (muted(skin)) return;
+		SoundMode mode = resolved(skin);
+		if (mode == SoundMode.HUM) {
+			if (tick % HUM_TICKS == 0) play(SoundEvents.BLOCK_BEACON_AMBIENT, 1.9f, 0.12f);
+			if (tick % SPARK_TICKS == 0) play(SoundEvents.BLOCK_GRINDSTONE_USE, 1.6f, 0.12f);
+		} else if (tick % HandAnimator.STRIKE_TICKS == HandAnimator.IMPACT_TICK) {
+			play(strike(mode), mode == SoundMode.SWEEP ? 1.3f : 1.1f, 0.25f);
+		}
 	}
 
-	private static SoundEvent mineSound(MineAnim anim) {
-		return switch (anim) {
-			case LASER_CUT, CHAINSAW_SAW -> SoundEvents.BLOCK_GRINDSTONE_USE;
-			default -> SoundEvents.BLOCK_PISTON_EXTEND;
-		};
-	}
-
-	private static float minePitch(MineAnim anim, int tick) {
-		float base = switch (anim) {
-			case JACKHAMMER -> 1.35f;
-			case LASER_CUT -> 1.8f;
-			case CHAINSAW_SAW -> 1.2f;
-			case HEAVY_PICK -> 0.7f;
-			default -> 0.9f;
-		};
-		return base + 0.08f * (float) Math.sin(tick * 0.25f); // тон плавно «дышит»
-	}
-
-	private static float mineVolume(MineAnim anim) {
-		return anim == MineAnim.HEAVY_PICK ? 0.4f : 0.25f;
+	public static void inspect(Skin skin, int tick) {
+		if (!muted(skin)) inspect(skin.inspect(), tick);
 	}
 
 	public static void inspect(InspectAnim anim, int tick) {
@@ -125,7 +142,7 @@ public final class SkinSounds {
 	}
 
 	static void blockBreak(Skin skin) {
-		if (breakCooldownTicks > 0) return; // мгновенно ломаемые блоки не «пулемётят»
+		if (breakCooldownTicks > 0 || muted(skin)) return; // мгновенно ломаемые блоки не «пулемётят»
 		breakCooldownTicks = MIN_COOLDOWN;
 		if (skin.rarity().ordinal() >= Rarity.LEGENDARY.ordinal()) {
 			play(SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, 1.2f, 0.5f);
@@ -134,7 +151,8 @@ public final class SkinSounds {
 		}
 	}
 
-	static void crit() {
+	static void crit(Skin skin) {
+		if (muted(skin)) return;
 		play(SoundEvents.ENTITY_PLAYER_ATTACK_CRIT, 1.1f, 0.4f);
 	}
 

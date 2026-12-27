@@ -9,11 +9,14 @@ public final class Pose {
 	public float slide;
 	/** true: spin* и slide берутся как есть, иначе плавно гаснут. */
 	public boolean spinning;
+	/** true: поза берётся без сглаживания (удар при копании не «съедается»). */
+	public boolean direct;
 
 	public void reset() {
 		x = y = z = rx = ry = rz = 0f;
 		spinY = spinLong = spinFlat = slide = 0f;
 		spinning = false;
+		direct = false;
 	}
 
 	/** Смешивание с нейтральной позой; углы сначала приводятся к -180..180. */
