@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.toolskins.client.anim.ModelAxes;
 import com.toolskins.client.anim.Pose;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.RenderPipelines;
@@ -64,6 +65,8 @@ final class ModelPreview {
 	private final Vector3f point = new Vector3f();
 	private final Vector3f offset = new Vector3f();
 
+	private float[] axes = ModelAxes.of("");
+
 	boolean isEmpty() {
 		return faces.length == 0;
 	}
@@ -71,6 +74,7 @@ final class ModelPreview {
 	void load(Identifier itemModel) {
 		faces = new Face[0];
 		if (itemModel == null) return;
+		axes = ModelAxes.of(itemModel.getPath());
 		try {
 			JsonObject definition = json(Identifier.of(itemModel.getNamespace(), "items/" + itemModel.getPath() + ".json"));
 			if (definition == null) return;
@@ -276,9 +280,11 @@ final class ModelPreview {
 	void draw(DrawContext context, float cx, float cy, float size, float yaw, float pitch, Pose pose, int tint) {
 		float unit = size / (radius * 2f);
 		view.rotationX(pitch * RAD).rotateY(yaw * RAD);
-		poseRotation.rotationXYZ(pose.rx * RAD, pose.ry * RAD, pose.rz * RAD);
+		poseRotation.rotationYXZ((pose.ry + pose.spinY) * RAD, pose.rx * RAD, pose.rz * RAD);
+		if (pose.spinLong != 0f) poseRotation.rotateAxis(pose.spinLong * RAD, axes[0], axes[1], axes[2]);
+		if (pose.spinFlat != 0f) poseRotation.rotateAxis(pose.spinFlat * RAD, axes[3], axes[4], axes[5]);
 		full.set(view).rotate(poseRotation);
-		offset.set(pose.x, pose.y, pose.z).mul(view);
+		offset.set(pose.x + pose.slide * axes[0], pose.y + pose.slide * axes[1], pose.z + pose.slide * axes[2]).mul(view);
 
 		int visible = 0;
 		for (int i = 0; i < faces.length; i++) {

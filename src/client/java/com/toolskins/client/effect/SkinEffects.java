@@ -27,6 +27,8 @@ import net.minecraft.util.math.random.Random;
 public final class SkinEffects {
 	private static final int MINING_INTERVAL = 4;
 	private static int miningTicks;
+	/** Тики с последнего копания: в паузе после блока рука ещё машет, это не атака. */
+	private static int ticksSinceMining = 100;
 
 	private SkinEffects() {
 	}
@@ -60,12 +62,16 @@ public final class SkinEffects {
 		}
 		HandAnimator.soundTick(client);
 		boolean breaking = client.interactionManager.isBreakingBlock();
-		if (!breaking && player.handSwinging && player.handSwingTicks == 0) {
+		SkinSounds.tick(client, breaking);
+		if (breaking) ticksSinceMining = 0;
+		else if (ticksSinceMining < 100) ticksSinceMining++;
+		boolean onBlock = client.crosshairTarget != null && client.crosshairTarget.getType() == HitResult.Type.BLOCK;
+		if (ticksSinceMining > 6 && !onBlock && !client.options.useKey.isPressed()
+				&& player.handSwinging && player.handSwingTicks == 0) {
 			Skin skin = SkinManager.activeSkin(player.getMainHandStack());
 			if (skin != null) {
 				trail(world, player, skin);
-				if (skin.attack() == HandAnimator.AttackAnim.DEFAULT) SkinSounds.swing(skin);
-				else SkinSounds.attack(skin.attack());
+				SkinSounds.swingOnce(skin);
 			}
 		}
 		if (!breaking || !(client.crosshairTarget instanceof BlockHitResult hit)
@@ -75,7 +81,9 @@ public final class SkinEffects {
 		}
 		Skin skin = SkinManager.activeSkin(player.getMainHandStack());
 		if (skin == null) return;
-		if (skin.mine() != MineAnim.DEFAULT && SkinConfig.animations) SkinSounds.mine(skin.mine(), miningTicks);
+		if (skin.mine() != MineAnim.DEFAULT && SkinConfig.animations) {
+			SkinSounds.mining(client, skin.mine(), HandAnimator.mineTicks());
+		}
 		if (++miningTicks % MINING_INTERVAL != 0) return;
 		Direction side = hit.getSide();
 		Vec3d at = hit.getPos();

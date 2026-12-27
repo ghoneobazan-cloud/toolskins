@@ -108,9 +108,7 @@ public final class RpgScreen extends Screen {
 			for (int rarity = 4; rarity >= 0; rarity--) {
 				for (int i = 1; i <= count; i++) {
 					Skin skin = SkinManager.skin(c, i);
-					String path = skin.model().getPath();
-					boolean flat = path.startsWith("x_sekai_") || path.startsWith("x_2d_");
-					if (flat == flatMode && skin.rarity().ordinal() == rarity) sorted[n++] = i;
+					if (skin.flat() == flatMode && skin.rarity().ordinal() == rarity) sorted[n++] = i;
 				}
 			}
 			order[c.ordinal()] = Arrays.copyOf(sorted, n);

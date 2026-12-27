@@ -6,6 +6,7 @@ import com.toolskins.client.effect.SkinSounds;
 import com.toolskins.client.skin.Rarity;
 import com.toolskins.client.skin.Skin;
 import com.toolskins.client.skin.SkinManager;
+import com.toolskins.client.skin.ToolCategory;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.util.math.MatrixStack;
@@ -13,6 +14,7 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.Arm;
 import net.minecraft.util.Hand;
+import net.minecraft.util.hit.HitResult;
 import org.joml.Quaternionf;
 
 public final class HandAnimator {
@@ -50,10 +52,13 @@ public final class HandAnimator {
 
 	private static long inspectStart;
 	private static boolean inspecting;
+	private static int inspectTicks;
 
 	private static int mineTicks;
 	private static float mineWeight;
 	private static float prevMineWeight;
+	/** Тики, на которые анимация копания переживает паузу между блоками. */
+	private static int mineHold;
 
 	private static AttackAnim attack = AttackAnim.DEFAULT;
 	private static long attackStart;
@@ -85,8 +90,14 @@ public final class HandAnimator {
 			combo = 0;
 		}
 		boolean breaking = client.interactionManager.isBreakingBlock();
+		boolean attackHeld = client.currentScreen == null && client.options.attackKey.isPressed();
+		// После сломанного блока ваниль ждёт 5 тиков: без запаса бур дёргался бы на каждом блоке.
+		if (breaking) mineHold = 6;
+		else if (mineHold > 0 && attackHeld) mineHold--;
+		else mineHold = 0;
+		boolean mining = mineHold > 0;
 		prevMineWeight = mineWeight;
-		if (breaking) {
+		if (mining) {
 			mineTicks++;
 			mineWeight = Math.min(1f, mineWeight + 0.4f);
 			inspecting = false;
@@ -96,17 +107,21 @@ public final class HandAnimator {
 			else mineTicks = 0;
 		}
 		// Взмах по воздуху. Удары по мобам приходят из AttackEntityCallback.
-		if (!breaking && client.currentScreen == null && client.options.attackKey.isPressed()
-				&& client.player.handSwinging && client.player.handSwingTicks == 0) {
+		boolean onBlock = client.crosshairTarget != null && client.crosshairTarget.getType() == HitResult.Type.BLOCK;
+		if (!mining && !onBlock && attackHeld && client.player.handSwinging && client.player.handSwingTicks == 0) {
 			Skin skin = SkinManager.activeSkin(client.player.getMainHandStack());
 			if (skin != null) startAttack(skin, false);
 		}
-		if (inspecting && breaking) inspecting = false;
+	}
+
+	public static int mineTicks() {
+		return mineTicks;
 	}
 
 	public static void startInspect() {
 		inspecting = true;
 		inspectStart = System.nanoTime();
+		inspectTicks = 0;
 		attack = AttackAnim.DEFAULT;
 	}
 
@@ -167,6 +182,7 @@ public final class HandAnimator {
 		if (stack.getItem() != lastItem[index] || swapped) {
 			lastItem[index] = stack.getItem();
 			equipStart[index] = now;
+			SMOOTH[index].reset();
 			if (main) {
 				slotChanged = false;
 				inspecting = false;
@@ -179,7 +195,7 @@ public final class HandAnimator {
 		if (main && inspecting) {
 			float u = (now - inspectStart) * 1e-9f / INSPECT_SECONDS;
 			if (u >= 1f || vanillaSwing > 0f) inspecting = false;
-			else inspect(POSE, skin == null ? InspectAnim.TWIRL : skin.inspect(), u);
+			else inspect(POSE, skin == null ? defaultInspect(stack) : skin.inspect(), u);
 		}
 		if (skin != null) {
 			float age = (now - equipStart[index]) / (float) EQUIP_NANOS;
@@ -194,11 +210,15 @@ public final class HandAnimator {
 				}
 			}
 		}
-		push(matrices, index, now, side);
+		push(matrices, index, now, side, ModelAxes.of(skin == null ? "" : skin.model().getPath()));
 	}
 
-	/** Поза догоняет цель экспоненциально: прерванная анимация не «телепортирует» модель. */
-	private static void push(MatrixStack matrices, int index, long now, int side) {
+	/**
+	 * Базовое смещение и наклоны сглаживаются. Полные обороты и вибрация применяются
+	 * напрямую: сглаживание отставало больше чем на 180 градусов и крутило модель назад.
+	 * Порядок: translate -> rotateY -> rotateX -> rotateZ, вокруг центра модели.
+	 */
+	private static void push(MatrixStack matrices, int index, long now, int side, float[] axes) {
 		Pose c = SMOOTH[index];
 		float dt = Math.min((now - smoothTime[index]) * 1e-9f, 0.1f);
 		smoothTime[index] = now;
@@ -209,8 +229,26 @@ public final class HandAnimator {
 		c.rx = wrap(c.rx + wrap(POSE.rx - c.rx) * k);
 		c.ry = wrap(c.ry + wrap(POSE.ry - c.ry) * k);
 		c.rz = wrap(c.rz + wrap(POSE.rz - c.rz) * k);
-		matrices.translate(c.x * side, c.y, c.z);
-		rotate(matrices, c.rx, c.ry * side, c.rz * side);
+		if (POSE.spinning) {
+			c.spinY = POSE.spinY;
+			c.spinLong = POSE.spinLong;
+			c.spinFlat = POSE.spinFlat;
+			c.slide = POSE.slide;
+		} else { // прерванный оборот докручивается по кратчайшему пути
+			c.spinY = wrap(c.spinY) * (1f - k);
+			c.spinLong = wrap(c.spinLong) * (1f - k);
+			c.spinFlat = wrap(c.spinFlat) * (1f - k);
+			c.slide *= 1f - k;
+		}
+		matrices.translate((c.x + c.slide * axes[0]) * side, c.y + c.slide * axes[1], c.z + c.slide * axes[2]);
+		float px = axes[6] * side, py = axes[7], pz = axes[8];
+		matrices.translate(px, py, pz);
+		ROTATION.rotationYXZ((c.ry + c.spinY) * side * RAD, c.rx * RAD, c.rz * side * RAD);
+		// Зеркало для левой руки: у оси вращения меняются знаки y и z.
+		if (c.spinLong != 0f) ROTATION.rotateAxis(c.spinLong * RAD, axes[0], axes[1] * side, axes[2] * side);
+		if (c.spinFlat != 0f) ROTATION.rotateAxis(c.spinFlat * RAD, axes[3], axes[4] * side, axes[5] * side);
+		matrices.multiply(ROTATION);
+		matrices.translate(-px, -py, -pz);
 	}
 
 	// ------------------------------------------------- математика поз (общая с меню)
@@ -218,10 +256,11 @@ public final class HandAnimator {
 	public static void mine(Pose p, HandAnimator.MineAnim anim, float t) {
 		p.reset();
 		switch (anim.ordinal()) {
-			case 1 -> { // отбойник: быстрые мягкие толчки без вращения по кругу
-				float hit = 0.5f - 0.5f * cos(t * 13f);
-				set(p, 0.006f * sin(t * 7f), 0.004f * sin(t * 9f), -0.14f - 0.07f * hit,
-						-38f - 4f * hit, 0f, 8f * sin(t * 6f));
+			case 1 -> { // бур: выдвинут вперёд, крутится вокруг своей оси и вибрирует
+				set(p, -0.04f, 0.02f, -0.16f, -14f, 0f, 0f);
+				p.spinLong = (t * 900f) % 360f;
+				p.slide = 0.04f * sin(t * 2f * PI * 11f);
+				p.spinning = true;
 			}
 			case 2 -> { // лазерный рез
 				float s = sin(t * PI * 1.8f);
@@ -255,23 +294,30 @@ public final class HandAnimator {
 		float w = ease(seg(t, 0f, 0.25f)) * (1f - ease(seg(t, 0.65f, 1f)));
 		float go = ease(seg(t, 0.12f, 0.72f));
 		switch (anim.ordinal()) {
-			case 1 -> set(p, -0.10f * w, 0.04f * w, 0.06f * w - 0.34f * bump(t, 0.15f, 0.8f), -70f * w, 0f, 0f);
-			case 2 -> set(p, mix(0.10f, -0.16f, go) * w, mix(-0.18f, 0.12f, go) * w, -0.10f * w,
-					mix(-40f, 20f, go) * w, 35f * go * w, mix(-30f, 30f, go) * w);
-			case 3 -> {
-				float d = (combo & 1) == 1 ? 1f : -1f;
-				set(p, -0.10f * w - 0.12f * d * (go - 0.5f) * w, (0.08f - 0.14f * go) * w, -0.12f * w,
-						-32f * w, d * mix(-22f, 22f, go) * w, d * mix(-22f, 55f, go) * w);
+			case 1 -> { // укол: отвод назад и выпад
+				float back = bump(t, 0f, 0.3f), stab = bump(t, 0.2f, 0.85f);
+				set(p, -0.14f * stab, 0.05f * stab, 0.10f * back - 0.34f * stab, -62f * stab + 8f * back, 0f, 0f);
 			}
-			case 4 -> {
-				float spin = ease(seg(t, 0f, 0.9f));
-				set(p, -0.12f * w, 0.04f * w, -0.12f * w, -35f * w, spin * (crit ? 720f : 360f), 12f * w);
+			case 2 -> // апперкот: снизу вверх
+				set(p, -0.10f * w, mix(-0.20f, 0.16f, go) * w, -0.10f * w, mix(-50f, 38f, go) * w, 0f, 12f * w);
+			case 3 -> { // двойной разрез: два взмаха крест-накрест
+				float half = t < 0.5f ? 0f : 1f;
+				float u = seg(t, half * 0.5f, half * 0.5f + 0.5f);
+				float d = (half == 0f) == ((combo & 1) == 1) ? 1f : -1f;
+				float a = bump(u, 0f, 1f), sweep = ease(u);
+				set(p, d * mix(0.14f, -0.22f, sweep) * a, mix(0.10f, -0.10f, sweep) * a, -0.12f * a,
+						-28f * a, d * mix(-18f, 22f, sweep) * a, d * mix(-30f, 55f, sweep) * a);
 			}
-			case 5 -> {
+			case 4 -> { // круговой удар вокруг вертикали
+				set(p, -0.18f * w, 0.02f * w, -0.14f * w, -30f * w, 0f, 0f);
+				p.spinY = ease(seg(t, 0.05f, 0.9f)) * (crit ? 720f : 360f);
+				p.spinning = true;
+			}
+			case 5 -> { // тяжёлый удар сверху
 				float up = ease(seg(t, 0f, 0.4f)), down = ease(seg(t, 0.42f, 0.62f)), rest = 1f - ease(seg(t, 0.72f, 1f));
 				float shake = bump(t, 0.62f, 0.78f);
-				set(p, -0.10f * up * rest, mix(0.14f * up, -0.14f, down) * rest, mix(0.04f * up, -0.20f, down) * rest,
-						mix(42f * up, -65f, down) * rest + 5f * shake, 0f, 0f);
+				set(p, -0.12f * up * rest, mix(0.14f * up, -0.14f, down) * rest, mix(0.04f * up, -0.20f, down) * rest,
+						mix(38f * up, -60f, down) * rest + 5f * shake, 0f, 0f);
 			}
 			default -> arc(p, t);
 		}
@@ -281,20 +327,43 @@ public final class HandAnimator {
 		p.reset();
 		float t = clamp(raw);
 		float w = ease(seg(t, 0f, 0.2f)) * (1f - ease(seg(t, 0.8f, 1f)));
+		p.spinning = true;
 		switch (anim.ordinal()) {
-			case 0 -> set(p, -0.12f * w, 0.04f * w + 0.12f * bump(t, 0.45f, 0.82f), 0f,
-					0f, 360f * ease(seg(t, 0.12f, 0.48f)), 360f * ease(seg(t, 0.46f, 0.84f)));
-			case 1 -> set(p, -0.16f * w, 0.07f * w, 0.06f * w, 8f * sin(t * PI * 4f) * w,
-					(35f + 35f * sin(t * PI * 2f)) * w, 20f * sin(t * PI) * w);
-			case 2 -> set(p, -0.12f * w + 0.008f * sin(t * 70f) * w, 0.03f * w, -0.04f * w,
-					-45f * w, -20f * w, 720f * ease(seg(t, 0.1f, 0.85f)));
-			default -> {
-				float flip = ease(seg(t, 0.22f, 0.72f));
-				float land = bump(t, 0.72f, 0.86f);
-				set(p, -0.12f * w, 0.03f * w + 0.12f * bump(t, 0.22f, 0.72f) - 0.04f * land, 0f,
-						-18f * w + 6f * land, 0f, 360f * flip);
+			case 0 -> { // TWIRL: подброс и оборот в плоскости клинка
+				float toss = bump(t, 0.2f, 0.78f);
+				set(p, -0.16f * w, 0.03f * w + 0.14f * toss, -0.04f * w, 0f, 0f, 0f);
+				p.spinFlat = 360f * ease(seg(t, 0.2f, 0.75f));
+			}
+			case 1 -> { // CHECK_EDGE: кромка под 45 градусов и покачивание
+				set(p, -0.22f * w, 0.07f * w, 0.02f * w, -8f * w, 0f, 6f * sin(t * PI * 3f) * w);
+				p.spinLong = (45f + 9f * sin(t * PI * 4f)) * w;
+			}
+			case 2 -> { // REV_UP: вперёд, раскрутка с разгоном и нарастающая дрожь
+				float u = seg(t, 0.18f, 0.85f);
+				float power = u * (1f - ease(seg(t, 0.85f, 1f)));
+				float phase = t * INSPECT_SECONDS * 2f * PI * 13f;
+				set(p, -0.24f * w + 0.008f * sin(phase * 1.3f) * power, 0.09f * w, -0.14f * w, -18f * w, 0f, 0f);
+				p.spinLong = 1440f * u * u; // ровно 4 оборота: конец совпадает с началом
+				p.slide = 0.018f * sin(phase) * power;
+			}
+			default -> { // FLIP_BALANCE: перехват, только в плоскости предмета
+				float toss = bump(t, 0.3f, 0.66f);
+				float land = bump(t, 0.66f, 0.82f);
+				set(p, -0.12f * w, -0.06f * bump(t, 0.12f, 0.32f) + 0.12f * toss - 0.04f * land, 0f, 0f, 0f, 0f);
+				p.spinFlat = -30f * bump(t, 0.1f, 0.34f) + 45f * bump(t, 0.3f, 0.68f) - 10f * land;
 			}
 		}
+	}
+
+	/** Осмотр для предметов без скина. */
+	private static InspectAnim defaultInspect(ItemStack stack) {
+		ToolCategory category = ToolCategory.of(stack.getItem());
+		if (category == null) return InspectAnim.FLIP_BALANCE;
+		return switch (category) {
+			case SWORD -> InspectAnim.TWIRL;
+			case PICKAXE, AXE -> InspectAnim.CHECK_EDGE;
+			case SHOVEL, HOE -> InspectAnim.FLIP_BALANCE;
+		};
 	}
 
 	private static void set(Pose p, float x, float y, float z, float rx, float ry, float rz) {
@@ -338,13 +407,11 @@ public final class HandAnimator {
 		matrices.multiply(ROTATION.rotationXYZ(x * RAD, y * RAD, z * RAD));
 	}
 
-	/** Звуки осмотра и тяжёлого удара, вызывается раз в тик. */
+	/** Звуки осмотра, вызывается раз в тик. Счётчик тиков: ни один звук не играет дважды. */
 	public static void soundTick(MinecraftClient client) {
-		if (client.player == null) return;
-		if (inspecting) {
-			int tick = (int) ((System.nanoTime() - inspectStart) / 50_000_000L);
-			Skin skin = SkinManager.activeSkin(client.player.getMainHandStack());
-			SkinSounds.inspect(skin == null ? InspectAnim.TWIRL : skin.inspect(), tick);
-		}
+		if (client.player == null || !inspecting) return;
+		ItemStack stack = client.player.getMainHandStack();
+		Skin skin = SkinManager.activeSkin(stack);
+		SkinSounds.inspect(skin == null ? defaultInspect(stack) : skin.inspect(), inspectTicks++);
 	}
 }

@@ -50,9 +50,9 @@ NAMES = {"sword":(("клинок","катана"),("Blade","Greatsword")),"picka
          "axe":(("секира","топор"),("Cleaver","Axe")),"shovel":(("лопата","заступ"),("Shovel","Spade")),
          "hoe":(("мотыга","коса"),("Hoe","Scythe"))}
 RU = {"sakura":"Сакура","miku":"Бирюза","starry":"Звёздная ночь","crimson":"Багрянец","frost":"Иней"}
-ANIM = {"sword":("DOUBLE_SLASH","DEFAULT","TWIRL"),"pickaxe":("DEFAULT","HEAVY_PICK","CHECK_EDGE"),
-        "axe":("HEAVY_SLAM","HEAVY_PICK","CHECK_EDGE"),"shovel":("THRUST","DEFAULT","FLIP_BALANCE"),
-        "hoe":("DOUBLE_SLASH","DEFAULT","CHECK_EDGE")}
+ANIM = {"sword":("DOUBLE_SLASH","DEFAULT","TWIRL"),"pickaxe":("DEFAULT","HEAVY_PICK","FLIP_BALANCE"),
+        "axe":("HEAVY_SLAM","HEAVY_PICK","FLIP_BALANCE"),"shovel":("THRUST","DEFAULT","FLIP_BALANCE"),
+        "hoe":("DOUBLE_SLASH","DEFAULT","FLIP_BALANCE")}
 
 def custom_models(assets):
     """Пиксель-редактор: каждый пиксель - кубик, видимость и цвет берутся из CustomModelData."""
@@ -95,6 +95,9 @@ def main():
                 imp.add_2d(root, sid, img)
                 if sid not in known:
                     attack, mine, inspect = ANIM[cat]
+                    if cat == "sword":
+                        attack = {"sakura": "DOUBLE_SLASH", "miku": "THRUST", "starry": "SPIN_360",
+                                  "crimson": "HEAVY_SLAM", "frost": "UPPERCUT"}[pid]
                     skins.append(dict(id=sid, category=cat, rarity=rarity, attack=attack, mine=mine,
                                       inspect=inspect, glint="AUTO", name=f"{RU[pid]}: {NAMES[cat][0][si]}"))
     custom_models(assets)

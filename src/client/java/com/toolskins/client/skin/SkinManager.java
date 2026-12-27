@@ -42,13 +42,13 @@ public final class SkinManager {
 				list.add(new Skin(number, Identifier.of("toolskins", id), e.swing(), e.strength(), e.particle(),
 						Rarity.of(category, number), SkinAnims.attack(category, number),
 						SkinAnims.mine(category, number), SkinAnims.inspect(category, number),
-						SkinAnims.glint(category, number)));
+						SkinAnims.glint(category, number), false));
 			}
 			addImported(category, list);
 			SKINS[category.ordinal()] = list.toArray(new Skin[0]);
 			CUSTOM_SKINS[category.ordinal()] = new Skin(CUSTOM, CustomSkins.id(category), SwingStyle.SLASH, 1f,
 					ParticleTypes.CRIT, Rarity.EPIC, SkinAnims.attack(category, 1), SkinAnims.mine(category, 1),
-					SkinAnims.inspect(category, 1), GlintMode.AUTO);
+					SkinAnims.inspect(category, 1), GlintMode.AUTO, true);
 		}
 		for (int[][] profile : BINDINGS) {
 			for (int[] row : profile) {
@@ -68,7 +68,8 @@ public final class SkinManager {
 			if (!f[0].equals(category.id())) continue;
 			list.add(new Skin(list.size() + 1, Identifier.of("toolskins", f[1]), SwingStyle.SLASH, 1f,
 					ParticleTypes.CRIT, Rarity.valueOf(f[2]), AttackAnim.valueOf(f[3]), MineAnim.valueOf(f[4]),
-					InspectAnim.valueOf(f[5]), GlintMode.valueOf(f[6])));
+					InspectAnim.valueOf(f[5]), GlintMode.valueOf(f[6]),
+					f[1].startsWith("x_sekai_") || f[1].startsWith("x_2d_")));
 		}
 	}
 
